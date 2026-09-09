@@ -630,15 +630,8 @@ namespace SEUtilityTools.Pages
                 if (bp is null)
                     return;
 
-                try
-                {
-                    FillUpwardThrusters(bp);
-                    RefreshThrusterList();
-                }
-                catch (Exception ex)
-                {
-                    ReportThrusterListError(ex);
-                }
+                FillUpwardThrusters(bp);
+                RefreshThrusterList();
             };
 
             Button clearBtn = SecondaryButton("Clear", small: true);
@@ -1054,18 +1047,11 @@ namespace SEUtilityTools.Pages
             _containerM3 = bp.PlacedBlocks.Sum(pb => ComponentManager.ContainerVolumeM3(pb.Block));
             _storedM3 = bp.PlacedBlocks.Sum(pb => pb.InventoryVolumeM3);
 
-            try
-            {
-                FillUpwardThrusters(bp);
-                RebuildThrusterRows();
-                UpdateBlueprintInfo(bp, _hullKg, unknown);
-                RecomputeTotal();
-                UpdateAll();
-            }
-            catch (Exception ex)
-            {
-                ReportThrusterListError(ex);
-            }
+            FillUpwardThrusters(bp);
+            RebuildThrusterRows();
+            UpdateBlueprintInfo(bp, _hullKg, unknown);
+            RecomputeTotal();
+            UpdateAll();
         }
 
         private void FillUpwardThrusters(BlueprintData bp)
