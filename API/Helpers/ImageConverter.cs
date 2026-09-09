@@ -8,11 +8,13 @@ namespace SEUtilityTools.API.Helpers
 {
     public static class ImageConverter
     {
-        private static readonly ConcurrentDictionary<string, byte[]> _convertedImages = new();
-        private static readonly BcDecoder _decoder = new();
-        public static IReadOnlyDictionary<string, byte[]> ConvertedImages => _convertedImages;
+        private static readonly ConcurrentDictionary<string, string> _convertedImagePaths = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, Lazy<Task<bool>>> _pendingConversions = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ThreadLocal<BcDecoder> _decoder = new(() => new BcDecoder(), trackAllValues: true);
 
-        public static async Task<bool> ConvertDdsToPngAsync(string ddsFilePath, string outputDir = "ConvertedIcons")
+        public static IReadOnlyDictionary<string, string> ConvertedImagePaths => _convertedImagePaths;
+
+        public static async Task<bool> ConvertDdsToPngAsync(string ddsFilePath, string outputDir = "ConvertedIcons", CancellationToken ct = default)
         {
             try
             {
@@ -23,47 +25,27 @@ namespace SEUtilityTools.API.Helpers
                 }
 
                 string fileName = Path.GetFileNameWithoutExtension(ddsFilePath);
-                Directory.CreateDirectory(outputDir);
                 string outputPath = Path.Combine(outputDir, $"{fileName}.png");
-
-                if (_convertedImages.TryGetValue(fileName, out byte[]? cached) && cached is not null)
-                {
-                    if (!File.Exists(outputPath))
-                        await File.WriteAllBytesAsync(outputPath, cached).ConfigureAwait(false);
-                        
-                    return true;
-                }
 
                 if (File.Exists(outputPath))
                 {
-                    byte[] existingPng = await File.ReadAllBytesAsync(outputPath).ConfigureAwait(false);
-                    _convertedImages[fileName] = existingPng;
+                    _convertedImagePaths[fileName] = outputPath;
                     return true;
                 }
 
-                byte[] ddsData = await File.ReadAllBytesAsync(ddsFilePath).ConfigureAwait(false);
-                byte[] pngData = await Task.Run(() =>
+                Lazy<Task<bool>> lazyTask = _pendingConversions.GetOrAdd(ddsFilePath, _ => new Lazy<Task<bool>>(() => ConvertCoreAsync(fileName, ddsFilePath, outputDir, ct)));
+
+                bool success = await lazyTask.Value.ConfigureAwait(false);
+                if (!success)
                 {
-                    using MemoryStream ddsStream = new(ddsData, writable: false);
-                    DdsFile ddsFile = DdsFile.Load(ddsStream);
-                    BCnEncoder.Shared.ColorRgba32[] decodedPixels = _decoder.Decode(ddsFile);
+                    _pendingConversions.TryRemove(ddsFilePath, out _);
+                }
 
-                    int width = (int)ddsFile.header.dwWidth;
-                    int height = (int)ddsFile.header.dwHeight;
-
-                    ReadOnlySpan<byte> pixelBytes = MemoryMarshal.AsBytes(decodedPixels.AsSpan());
-
-                    SKImageInfo imageInfo = new(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-                    using SKImage image = SKImage.FromPixelCopy(imageInfo, pixelBytes) ?? throw new InvalidOperationException("Failed to create SkiaSharp image from decoded pixels.");
-                    using SKData encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-
-                    return encoded is null ? throw new InvalidOperationException("Failed to encode image to PNG.") : encoded.ToArray();
-                }).ConfigureAwait(false);
-
-                await File.WriteAllBytesAsync(outputPath, pngData).ConfigureAwait(false);
-                _convertedImages[fileName] = pngData;
-                LogManager.Info($"Successfully converted {fileName} from DDS to PNG");
-                return true;
+                return success;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -72,82 +54,154 @@ namespace SEUtilityTools.API.Helpers
             }
         }
 
-        public static async Task<int> ConvertDirectoryAsync(string directoryPath, string searchPattern = "*.dds", bool recursive = false, string outputDir = "ConvertedIcons")
+        private static async Task<bool> ConvertCoreAsync(string fileName, string ddsFilePath, string outputDir, CancellationToken ct)
+        {
+            Directory.CreateDirectory(outputDir);
+            string outputPath = Path.Combine(outputDir, $"{fileName}.png");
+
+            if (File.Exists(outputPath))
+            {
+                _convertedImagePaths[fileName] = outputPath;
+                return true;
+            }
+
+            ct.ThrowIfCancellationRequested();
+
+            await Task.Run(() =>
+            {
+                using FileStream ddsStream = new(ddsFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: false);
+                DdsFile ddsFile = DdsFile.Load(ddsStream);
+                BCnEncoder.Shared.ColorRgba32[] pixels = _decoder.Value!.Decode(ddsFile);
+
+                int width = (int)ddsFile.header.dwWidth;
+                int height = (int)ddsFile.header.dwHeight;
+
+                ReadOnlySpan<byte> pixelBytes = MemoryMarshal.AsBytes(pixels.AsSpan());
+
+                SKImageInfo info = new(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+
+                using SKImage skImage = SKImage.FromPixelCopy(info, pixelBytes) ?? throw new InvalidOperationException("Failed to create SKImage from decoded pixels.");
+                using SKData encoded = skImage.Encode(SKEncodedImageFormat.Png, 100) ?? throw new InvalidOperationException("Failed to encode image to PNG.");
+
+                using FileStream outStream = new(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: false);
+                encoded.SaveTo(outStream);
+            }, ct).ConfigureAwait(false);
+
+            _convertedImagePaths[fileName] = outputPath;
+            LogManager.Info($"Successfully converted '{fileName}' from DDS to PNG");
+            return true;
+        }
+
+        public static async Task<int> ConvertDirectoryAsync(string directoryPath, string searchPattern = "*.dds", bool recursive = false, string outputDir = "ConvertedIcons", IProgress<int>? progress = null, CancellationToken ct = default)
         {
             try
             {
                 if (!Directory.Exists(directoryPath))
                 {
-                    LogManager.Error($"Directory not found: {directoryPath}");
-                    return 0;
+                    LogManager.Info($"DDS directory not found: {directoryPath}. Indexing existing PNGs from '{outputDir}'...");
+                    return await IndexExistingPngsAsync(outputDir, ct).ConfigureAwait(false);
                 }
 
                 SearchOption searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
                 string[] ddsFiles = Directory.GetFiles(directoryPath, searchPattern, searchOption);
-                LogManager.Info($"Found {ddsFiles.Length} DDS files in {directoryPath}");
+                LogManager.Info($"Found {ddsFiles.Length} DDS files in '{directoryPath}'");
+
+                if (ddsFiles.Length == 0)
+                {
+                    return await IndexExistingPngsAsync(outputDir, ct).ConfigureAwait(false);
+                }
+
                 Directory.CreateDirectory(outputDir);
 
-                bool allExist = true;
-                foreach (string ddsPath in ddsFiles)
+                string[] toConvert = ddsFiles.Where(f =>
                 {
-                    string expectedPng = Path.Combine(outputDir, $"{Path.GetFileNameWithoutExtension(ddsPath)}.png");
-                    if (!File.Exists(expectedPng))
-                    {
-                        allExist = false;
-                        break;
-                    }
-                }
-                
-                if (allExist && ddsFiles.Length > 0)
+                    string name = Path.GetFileNameWithoutExtension(f);
+                    return !File.Exists(Path.Combine(outputDir, $"{name}.png"));
+                }).ToArray();
+
+                if (toConvert.Length == 0)
                 {
                     LogManager.Info($"Skipping conversion: all {ddsFiles.Length} PNG(s) already exist in '{outputDir}'.");
+                    await IndexExistingPngsAsync(outputDir, ct).ConfigureAwait(false);
                     return 0;
                 }
 
-                List<Task<bool>> tasks = new(ddsFiles.Length);
-                foreach (string ddsPath in ddsFiles)
-                {
-                    string fileName = Path.GetFileNameWithoutExtension(ddsPath);
-                    string expectedPng = Path.Combine(outputDir, $"{fileName}.png");
+                int converted = 0;
+                await Parallel.ForEachAsync(
+                    toConvert,
+                    new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount),
+                        CancellationToken = ct
+                    },
+                    async (ddsPath, token) =>
+                    {
+                        if (await ConvertDdsToPngAsync(ddsPath, outputDir, token).ConfigureAwait(false))
+                            Interlocked.Increment(ref converted);
 
-                    if (File.Exists(expectedPng))
-                        continue;
+                        progress?.Report(converted);
+                    }).ConfigureAwait(false);
 
-                    tasks.Add(ConvertDdsToPngAsync(ddsPath, outputDir));
-                }
-
-                if (tasks.Count == 0)
-                {
-                    LogManager.Info("No missing PNGs to convert.");
-                    return 0;
-                }
-
-                bool[] results = await Task.WhenAll(tasks).ConfigureAwait(false);
-                int converted = results.Count(r => r);
-                LogManager.Info($"Converted {converted}/{ddsFiles.Length} DDS files.");
+                LogManager.Info($"Converted {converted}/{toConvert.Length} DDS files.");
                 return converted;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
-                LogManager.Error($"Failed to convert directory {directoryPath}: {ex.Message}");
+                LogManager.Error($"Failed to convert directory '{directoryPath}': {ex.Message}");
                 return 0;
             }
         }
 
+        private static Task<int> IndexExistingPngsAsync(string outputDir, CancellationToken ct)
+        {
+            if (!Directory.Exists(outputDir))
+                return Task.FromResult(0);
+
+            string[] pngFiles = Directory.GetFiles(outputDir, "*.png", SearchOption.TopDirectoryOnly);
+            int count = 0;
+
+            foreach (string pngPath in pngFiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                string fileName = Path.GetFileNameWithoutExtension(pngPath);
+                if (_convertedImagePaths.TryAdd(fileName, pngPath))
+                    count++;
+            }
+
+            if (count > 0)
+                LogManager.Info($"Indexed {count} existing PNG(s) from '{outputDir}'.");
+
+            return Task.FromResult(count);
+        }
+
         public static byte[]? GetConvertedImage(string fileName)
         {
-            if (_convertedImages.TryGetValue(fileName, out byte[]? data))
-                return data;
+            if (_convertedImagePaths.TryGetValue(fileName, out string? path) && File.Exists(path))
+            {
+                try
+                {
+                    return File.ReadAllBytes(path);
+                }
+                catch (Exception ex)
+                {
+                    LogManager.Warn($"Failed to read image from disk '{path}': {ex.Message}");
+                }
+            }
 
-            LogManager.Warn($"Converted image not found: {fileName}");
+            LogManager.Warn($"Converted image not found on disk: {fileName}");
             return null;
         }
 
         public static void ClearCache()
         {
-            int count = _convertedImages.Count;
-            _convertedImages.Clear();
-            LogManager.Debug($"Cleared {count} images from cache");
+            int count = _convertedImagePaths.Count;
+            _convertedImagePaths.Clear();
+            _pendingConversions.Clear();
+            LogManager.Debug($"Cleared {count} image paths from index");
         }
     }
 }

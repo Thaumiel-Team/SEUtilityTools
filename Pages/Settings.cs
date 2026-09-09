@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -6,7 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
-using ic = Projektanker.Icons.Avalonia;
+using Icons = Projektanker.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
@@ -162,7 +162,7 @@ namespace SEUtilityTools.Pages
                 BorderBrush = new SolidColorBrush(Color.Parse("#2e2e2e")),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
-                Child = new ic.Icon
+                Child = new Icons.Icon
                 {
                     Value = icon,
                     FontSize = 14,
@@ -208,7 +208,7 @@ namespace SEUtilityTools.Pages
             };
 
             right.Children.Add(badge);
-            right.Children.Add(new ic.Icon
+            right.Children.Add(new Icons.Icon
             {
                 Value = "fa-solid fa-chevron-right",
                 FontSize = 10,
@@ -323,7 +323,7 @@ namespace SEUtilityTools.Pages
 
             Button closeBtn = new()
             {
-                Content = new ic.Icon
+                Content = new Icons.Icon
                 {
                     Value = "fa-solid fa-xmark",
                     FontSize = 13,
@@ -466,7 +466,7 @@ namespace SEUtilityTools.Pages
                     Spacing = 8,
                     Children =
                     {
-                        new ic.Icon
+                        new Icons.Icon
                         {
                             Value = "fa-solid fa-rotate",
                             FontSize = 12,

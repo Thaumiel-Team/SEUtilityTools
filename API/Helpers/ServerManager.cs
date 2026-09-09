@@ -1,57 +1,117 @@
+using Avalonia.Threading;
 using Okolni.Source.Query;
 using Okolni.Source.Query.Responses;
 using SEUtilityTools.API.Data;
-using MsBox.Avalonia;
-using MsBox.Avalonia.Enums;
+using SEUtilityTools.API.Enum;
+using System.Collections.Concurrent;
 
 namespace SEUtilityTools.API.Helpers
 {
     public class ServerManager
     {
-        public static Dictionary<Guid, ServerData> PreviousQueries = [];
+        private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(10);
+        private const int MaxQueryHistory = 100;
+        private static readonly ConcurrentQueue<Guid> _queryOrder = new();
+        public static ConcurrentDictionary<Guid, ServerData> PreviousQueries { get; } = new();
         public static event Action<ServerData>? OnSentQuery;
-        public static async Task<ServerData?> QueryServerAsync(string host, int port)
+
+        public static async Task<ServerData?> QueryServerAsync(string host, int port, CancellationToken ct = default)
         {
-            return await Task.Run(() =>
+            using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(QueryTimeout);
+            CancellationToken token = timeoutCts.Token;
+
+            try
             {
-                try
-                {
-                    QueryConnection conn = new()
-                    {
-                        Host = host,
-                        Port = port
-                    };
-
-                    conn.Connect();
-
-                    InfoResponse infoResp = conn.GetInfo();
-                    PlayerResponse playersResp = conn.GetPlayers();
-
-                    ServerData info = new()
-                    {
-                        Name = infoResp?.Name ?? string.Empty,
-                        PlayerCount = infoResp?.Players ?? 0,
-                        MaxPlayers = infoResp?.MaxPlayers ?? 0,
-                        Players = playersResp.Players ?? [],
-                        Ip = host,
-                        Port = port,
-                        PlayerResponse = playersResp ?? new(),
-                        InfoResponse = infoResp ?? new(),
-                    };
-
-                    OnSentQuery?.Invoke(info);
-                    LogManager.Info($"Successfully queried {infoResp?.Name ?? string.Empty}: {info.Name} ({info.PlayerCount}/{info.MaxPlayers})");
-                    PreviousQueries.Add(Guid.NewGuid(), info);
-                    return info;
-                }
-                catch (Exception innerEx)
-                {
-                    LogManager.Warn($"Query failed for {host}:{port} - {innerEx.Message}");
-                    MessageBoxManager.GetMessageBoxStandard("Query Failed", $"Query failed for {host}:{port} - {innerEx.Message}", ButtonEnum.Ok, Icon.Error).ShowAsync();
-
+                ServerData? info = await Task.Run(() => QueryBlocking(host, port), token).ConfigureAwait(false);
+                if (info is null || token.IsCancellationRequested)
                     return null;
+
+                LogManager.Info($"Successfully queried {info.Name} ({info.PlayerCount}/{info.MaxPlayers})");
+
+                Guid id = Guid.NewGuid();
+                PreviousQueries[id] = info;
+                _queryOrder.Enqueue(id);
+
+                while (PreviousQueries.Count > MaxQueryHistory)
+                {
+                    if (!_queryOrder.TryDequeue(out Guid oldest) || !PreviousQueries.TryRemove(oldest, out _))
+                        break;
                 }
-            });
+
+                await RaiseQueriedAsync(info).ConfigureAwait(false);
+                return info;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                LogManager.Warn($"Query timed out for {host}:{port} after {QueryTimeout.TotalSeconds:F0}s");
+                NotificationManager.Show($"Query timed out for {host}:{port}", "Query Failed", NotificationSeverity.Warning, TimeSpan.FromSeconds(5));
+                return null;
+            }
+            catch (OperationCanceledException)
+            {
+                LogManager.Debug($"Query cancelled for {host}:{port}");
+                return null;
+            }
+            catch (Exception innerEx)
+            {
+                LogManager.Warn($"Query failed for {host}:{port} - {innerEx.Message}");
+                NotificationManager.Show($"Query failed for {host}:{port} - {innerEx.Message}", "Query Failed", NotificationSeverity.Warning, TimeSpan.FromSeconds(5));
+
+                return null;
+            }
+        }
+
+        private static ServerData? QueryBlocking(string host, int port)
+        {
+            QueryConnection conn = new()
+            {
+                Host = host,
+                Port = port
+            };
+
+            try
+            {
+                conn.Connect();
+
+                InfoResponse infoResp = conn.GetInfo();
+                PlayerResponse playersResp = conn.GetPlayers();
+
+                return new()
+                {
+                    Name = infoResp?.Name ?? string.Empty,
+                    PlayerCount = infoResp?.Players ?? 0,
+                    MaxPlayers = infoResp?.MaxPlayers ?? 0,
+                    Players = playersResp.Players ?? [],
+                    Ip = host,
+                    Port = port,
+                    PlayerResponse = playersResp ?? new(),
+                    InfoResponse = infoResp ?? new(),
+                };
+            }
+            finally
+            {
+                if (conn is IDisposable disposable)
+                    disposable.Dispose();
+            }
+        }
+
+        private static async Task RaiseQueriedAsync(ServerData info)
+        {
+            if (OnSentQuery is null)
+                return;
+
+            try
+            {
+                if (Dispatcher.UIThread.CheckAccess())
+                    OnSentQuery.Invoke(info);
+                else
+                    await Dispatcher.UIThread.InvokeAsync(() => OnSentQuery?.Invoke(info));
+            }
+            catch
+            {
+                OnSentQuery?.Invoke(info);
+            }
         }
     }
 }

@@ -8,7 +8,7 @@ namespace SEUtilityTools.API.NET
     {
         private static readonly HttpClient HttpClient = new();
 
-        public static async Task ApplyUpdateAsync(VersionInfo latest, IProgress<double>? progress = null)
+        public static async Task ApplyUpdateAsync(VersionInfo latest, IProgress<double>? progress = null, CancellationToken ct = default)
         {
             string currentExe = GetCurrentExePath();
             string assetName = GetAssetName(currentExe);
@@ -17,7 +17,7 @@ namespace SEUtilityTools.API.NET
             LogManager.Info($"Downloading update from {url}");
 
             string tempFile = Path.Combine(Path.GetTempPath(), assetName);
-            await DownloadWithProgressAsync(url, tempFile, progress);
+            await DownloadWithProgressAsync(url, tempFile, progress, ct).ConfigureAwait(false);
 
             LogManager.Info($"Download complete. Applying update...");
 
@@ -93,23 +93,23 @@ namespace SEUtilityTools.API.NET
         private static string GetCurrentExePath()
             => Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? throw new InvalidOperationException("Cannot determine current executable path.");
 
-        private static async Task DownloadWithProgressAsync(string url, string dest, IProgress<double>? progress)
+        private static async Task DownloadWithProgressAsync(string url, string dest, IProgress<double>? progress, CancellationToken ct)
         {
-            using HttpResponseMessage response = await HttpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            using HttpResponseMessage response = await HttpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
             long? total = response.Content.Headers.ContentLength;
 
-            await using Stream src = await response.Content.ReadAsStreamAsync();
+            await using Stream src = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             await using Stream file = File.Create(dest);
 
             byte[] buffer = new byte[81920];
             long read = 0;
             int bytes;
 
-            while ((bytes = await src.ReadAsync(buffer)) > 0)
+            while ((bytes = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
             {
-                await file.WriteAsync(buffer.AsMemory(0, bytes));
+                await file.WriteAsync(buffer.AsMemory(0, bytes), ct).ConfigureAwait(false);
                 read += bytes;
 
                 if (total.HasValue)

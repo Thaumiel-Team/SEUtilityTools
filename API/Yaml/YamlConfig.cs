@@ -6,43 +6,45 @@ namespace SEUtilityTools.API.Yaml
 {
     public static class YamlConfig
     {
+        private static readonly Lock _initLock = new();
+        private static ISerializer? _serializer;
+        private static IDeserializer? _deserializer;
+
         public static ISerializer Serializer
         {
             get
             {
-                if (field == null)
-                    Init();
-                
-                return field;
+                Init();
+                return _serializer!;
             }
-
-            private set;
         }
 
         public static IDeserializer Deserializer
         {
             get
             {
-                if (field == null)
-                    Init();
-                
-                return field;
+                Init();
+                return _deserializer!;
             }
-
-            private set;
         }
 
         public static void Init()
         {
-            Serializer = new SerializerBuilder()
-            .WithNamingConvention(CamelCaseNamingConvention.Instance)
-            .WithDefaultScalarStyle(ScalarStyle.SingleQuoted)
-            .Build();
+            lock (_initLock)
+            {
+                if (_serializer is not null)
+                    return;
 
-            Deserializer = new DeserializerBuilder()
-            .WithNamingConvention(CamelCaseNamingConvention.Instance)
-            .IgnoreUnmatchedProperties()
-            .Build();
+                _serializer = new SerializerBuilder()
+                    .WithNamingConvention(CamelCaseNamingConvention.Instance)
+                    .WithDefaultScalarStyle(ScalarStyle.SingleQuoted)
+                    .Build();
+
+                _deserializer = new DeserializerBuilder()
+                    .WithNamingConvention(CamelCaseNamingConvention.Instance)
+                    .IgnoreUnmatchedProperties()
+                    .Build();
+            }
         }
     }
 }

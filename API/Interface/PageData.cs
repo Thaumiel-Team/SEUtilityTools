@@ -1,9 +1,12 @@
-﻿using SEUtilityTools.API.Yaml;
+﻿using SEUtilityTools.API.Binary;
 
 namespace SEUtilityTools.API.Interface
 {
     public abstract class PageData
     {
-        public string ToYaml() => YamlConfig.Serializer.Serialize(this);
+        public byte[] ToBytes() => BinSerializer.Serialize((object)this);
+
+        public static T FromBytes<T>(byte[] bytes) where T : PageData
+            => BinSerializer.Deserialize<T>(bytes) ?? throw new InvalidDataException($"Deserialization of '{typeof(T).FullName}' returned null.");
     }
 }

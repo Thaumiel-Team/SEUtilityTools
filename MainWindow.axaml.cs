@@ -9,11 +9,12 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using MsBox.Avalonia;
 using MsBox.Avalonia.Enums;
+using SEUtilityTools.API.Enum;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
 using SEUtilityTools.API.NET;
 using SEUtilityTools.Pages;
-using ic = Projektanker.Icons.Avalonia;
+using Icons = Projektanker.Icons.Avalonia;
 
 namespace SEUtilityTools
 {
@@ -38,7 +39,7 @@ namespace SEUtilityTools
         public MainWindow()
         {
             InitializeComponent();
-            NavigateTo(new Home(), HomeIndicator);
+            NavigateTo(new Home(OpenPage), HomeIndicator);
             Opened += async (_, _) => await RefreshUpdateButtonAsync();
         }
 
@@ -66,8 +67,14 @@ namespace SEUtilityTools
             if (latest?.Version == null)
                 return;
 
-            ButtonResult confirm = await MessageBoxManager.GetMessageBoxStandard("Update Available", $"Version {latest.Version} is available.\n\nThe application will restart automatically after the update.\n\nProceed?", ButtonEnum.YesNo).ShowAsync();
-            if (confirm != ButtonResult.Yes)
+            bool proceed = await NotificationManager.ShowConfirmBlocking(
+                $"Version {latest.Version} is available.\n\nThe application will restart automatically after the update.\n\nProceed?",
+                "Update Available",
+                yesText: "Yes",
+                noText: "No"
+            );
+
+            if (!proceed)
                 return;
 
             _isUpdating = true;
@@ -82,7 +89,7 @@ namespace SEUtilityTools
             {
                 LogManager.Error($"Update failed: {ex}");
 
-                await MessageBoxManager.GetMessageBoxStandard("Update Failed", $"Could not apply update:\n\n{ex.Message}", ButtonEnum.Ok).ShowAsync();
+                NotificationManager.Show($"Could not apply update:\n\n{ex.Message}", "Update Failed", NotificationSeverity.Warning, TimeSpan.FromSeconds(5));
                 _isUpdating = false;
                 updateBtn.IsEnabled = true;
             }
@@ -132,7 +139,7 @@ namespace SEUtilityTools
         private async void GPSGroupClick(object? sender, RoutedEventArgs e) =>
             await ToggleGroupAsync("GPS", GPSContent, GPSChevron, itemCount: 1);
 
-        private async Task ToggleGroupAsync(string key, Border content, ic::Icon chevron, int itemCount)
+        private async Task ToggleGroupAsync(string key, Border content, Icons.Icon chevron, int itemCount)
         {
             if (_groupAnimating.Contains(key))
                 return;
@@ -209,10 +216,36 @@ namespace SEUtilityTools
             _activePage.FillContent(contentArea);
         }
 
-        private void HomeButtonClick(object? sender, RoutedEventArgs e) => NavigateTo(new Home(), HomeIndicator);
-        private void SettingsButtonClick(object? sender, RoutedEventArgs e) => NavigateTo(new Settings(), SettingsIndicator);
-        private void BlueprintCalculatorButtonClick(object? sender, RoutedEventArgs e) => NavigateTo(new BlueprintCalculator(), BlueprintIndicator);
-        private void ServerQueryButtonClick(object? sender, RoutedEventArgs e) => NavigateTo(new ServerQuery(), ServerIndicator);
-        private void GPSTriangulatorButtonClick(object? sender, RoutedEventArgs e) => NavigateTo(new GPSTriangulator(), GpsIndicator);
+        private void HomeButtonClick(object? sender, RoutedEventArgs e) => OpenPage("Home");
+        private void SettingsButtonClick(object? sender, RoutedEventArgs e) => OpenPage("Settings");
+        private void BlueprintCalculatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("BlueprintCalculator");
+        private void ThrusterCalculatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("ThrusterCalculator");
+        private void ServerQueryButtonClick(object? sender, RoutedEventArgs e) => OpenPage("ServerQuery");
+        private void GPSTriangulatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("GPSTriangulator");
+
+        private void OpenPage(string pageName)
+        {
+            switch (pageName)
+            {
+                case "Home":
+                    NavigateTo(new Home(OpenPage), HomeIndicator);
+                    break;
+                case "BlueprintCalculator":
+                    NavigateTo(new BlueprintCalculator(), BlueprintIndicator);
+                    break;
+                case "ThrusterCalculator":
+                    NavigateTo(new ThrusterCalculator(), ThrusterIndicator);
+                    break;
+                case "ServerQuery":
+                    NavigateTo(new ServerQuery(), ServerIndicator);
+                    break;
+                case "GPSTriangulator":
+                    NavigateTo(new GPSTriangulator(), GpsIndicator);
+                    break;
+                case "Settings":
+                    NavigateTo(new Settings(), SettingsIndicator);
+                    break;
+            }
+        }
     }
 }

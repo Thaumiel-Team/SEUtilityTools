@@ -1,8 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="using:Projektanker.Icons.Avalonia"
+        xmlns:controls="clr-namespace:SEUtilityTools.API.Helpers"
         x:Class="SEUtilityTools.MainWindow"
         Title="SE Utility Tools"
+        Icon="/Assets/icon.ico"
         Width="1030"
         Height="650"
         Background="#0a0a0a">
@@ -97,6 +99,31 @@
                                          FontSize="18"
                                          Foreground="#a0a0a0"/>
                                 <TextBlock Text="Blueprint Calculator"
+                                           Foreground="#c0c0c0"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Thruster Calculator -->
+                    <Grid>
+                        <Rectangle x:Name="ThrusterIndicator"
+                                   Width="3"
+                                   HorizontalAlignment="Left"
+                                   Fill="White"
+                                   IsVisible="False"
+                                   RadiusX="2"
+                                   RadiusY="2"/>
+                        <Button x:Name="ThrusterCalculatorButton"
+                                Classes="navItem"
+                                Margin="6,0,0,0"
+                                Click="ThrusterCalculatorButtonClick">
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <ic:Icon Value="fa-solid fa-rocket"
+                                         FontSize="18"
+                                         Foreground="#a0a0a0"/>
+                                <TextBlock Text="Thruster Calculator"
                                            Foreground="#c0c0c0"
                                            FontSize="14"
                                            VerticalAlignment="Center"/>
@@ -255,7 +282,13 @@
                 </Grid>
             </Border>
 
-            <Panel x:Name="contentArea" Grid.Row="1" Background="#0f0f0f"/>
+            <controls:NotificationHost Grid.Row="1"
+                                       x:Name="notificationHost"
+                                       Background="#0f0f0f">
+                <controls:NotificationHost.ContentArea>
+                    <Panel x:Name="contentArea" Background="#0f0f0f"/>
+                </controls:NotificationHost.ContentArea>
+            </controls:NotificationHost>
         </Grid>
     </DockPanel>
 </Window>

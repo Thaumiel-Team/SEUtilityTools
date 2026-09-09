@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace SEUtilityTools.API.Struct
 {
     public struct GPS
@@ -22,7 +24,7 @@ namespace SEUtilityTools.API.Struct
         /// </summary>
         public override string ToString()
         {
-            return $"GPS:{Name}:{Coordinates.X}:{Coordinates.Y}:{Coordinates.Z}";
+            return string.Create(CultureInfo.InvariantCulture, $"GPS:{Name}:{Coordinates.X}:{Coordinates.Y}:{Coordinates.Z}");
         }
     }
 }

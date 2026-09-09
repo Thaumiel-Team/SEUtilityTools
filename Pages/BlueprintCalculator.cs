@@ -1,4 +1,5 @@
-﻿using Avalonia;
+using System.Collections.Concurrent;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -10,7 +11,7 @@ using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Extensions;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
-using ic = Projektanker.Icons.Avalonia;
+using Icons = Projektanker.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
@@ -25,6 +26,11 @@ namespace SEUtilityTools.Pages
         private Panel? _detailArea;
         private BlueprintData? _selectedBlueprint;
         private readonly Dictionary<BlueprintData, Border> _cardMap = [];
+        private CancellationTokenSource? _loadCts;
+        private CancellationTokenSource? _detailCts;
+        private int _detailRequestId;
+        private static readonly ConcurrentDictionary<string, Bitmap?> _rawIconCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, Bitmap?> _roundedIconCache = new(StringComparer.OrdinalIgnoreCase);
 
         public override Control CreateContent()
         {
@@ -50,8 +56,81 @@ namespace SEUtilityTools.Pages
 
             RefreshBlueprintList();
             ShowPlaceholder();
+            _ = EnsureBlueprintsLoadedAsync();
 
             return root;
+        }
+
+        private async Task EnsureBlueprintsLoadedAsync()
+        {
+            if (BlueprintManager.Blueprints.Count > 0)
+                return;
+
+            _loadCts?.Cancel();
+            _loadCts?.Dispose();
+            CancellationTokenSource cts = new();
+            _loadCts = cts;
+            CancellationToken ct = cts.Token;
+
+            string bpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpaceEngineers", "Blueprints", "local");
+            int total = await Task.Run(() => Directory.Exists(bpPath) ? Directory.GetDirectories(bpPath).Length : 1, ct).ConfigureAwait(false);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_progressBar is not null)
+                {
+                    _progressBar.Maximum = total;
+                    _progressBar.Value = 0;
+                    _progressBar.IsVisible = true;
+                }
+                if (_loadingText is not null)
+                {
+                    _loadingText.Text = $"0 / {total}";
+                    _loadingText.IsVisible = true;
+                }
+            });
+
+            try
+            {
+                Progress<int> progress = new(value => RefreshLoadProgress(value, total));
+                await BlueprintManager.Init(promptOnLarge: false, progress: progress, ct: ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (ct.IsCancellationRequested)
+                        return;
+                    RefreshBlueprintList();
+                    if (_selectedBlueprint is null)
+                        ShowPlaceholder();
+                });
+            }
+            catch (OperationCanceledException) { /* superseded or page closed */ }
+            catch (InvalidOperationException ex)
+            {
+                LogManager.Debug($"BlueprintCalculator: load skipped: {ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                LogManager.Warn($"BlueprintCalculator: background load failed: {ex.Message}");
+            }
+            finally
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    _progressBar?.IsVisible = false;
+                    _loadingText?.IsVisible = false;
+                });
+            }
+        }
+
+        private void RefreshLoadProgress(int value, int total)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                _progressBar?.Value = value;
+                _loadingText?.Text = $"{value} / {total}";
+            });
         }
 
         private Border BuildLeftPanel()
@@ -81,7 +160,7 @@ namespace SEUtilityTools.Pages
 
             Button reloadBtn = new()
             {
-                Content = new ic.Icon
+                Content = new Icons.Icon
                 {
                     Value = "fa-solid fa-rotate",
                     FontSize = 13,
@@ -147,40 +226,65 @@ namespace SEUtilityTools.Pages
             reloadBtn.Click += async (_, _) =>
             {
                 reloadBtn.IsEnabled = false;
-                BlueprintManager.Clear();
-                string bpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpaceEngineers", "Blueprints", "local");
-                int total = Directory.Exists(bpPath) ? Directory.GetDirectories(bpPath).Length : 1;
+                _selectedBlueprint = null;
+                _detailCts?.Cancel();
 
-                if (_progressBar is not null)
-                {
-                    _progressBar.Maximum = total;
-                    _progressBar.Value = 0;
-                    _progressBar.IsVisible = true;
-                }
+                _loadCts?.Cancel();
+                _loadCts?.Dispose();
+                CancellationTokenSource cts = new();
+                _loadCts = cts;
+                CancellationToken ct = cts.Token;
 
-                if (_loadingText is not null)
+                try
                 {
-                    _loadingText.Text = $"0 / {total}";
-                    _loadingText.IsVisible = true;
-                }
+                    BlueprintManager.Clear();
+                    string bpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpaceEngineers", "Blueprints", "local");
+                    int total = await Task.Run(() => Directory.Exists(bpPath) ? Directory.GetDirectories(bpPath).Length : 1, ct).ConfigureAwait(false);
 
-                Progress<int> progress = new(value =>
-                {
-                    Dispatcher.UIThread.Post(() =>
+                    await Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        _progressBar?.Value = value;
-                        _loadingText?.Text = $"{value} / {total}";
+                        if (_progressBar is not null)
+                        {
+                            _progressBar.Maximum = total;
+                            _progressBar.Value = 0;
+                            _progressBar.IsVisible = true;
+                        }
+
+                        if (_loadingText is not null)
+                        {
+                            _loadingText.Text = $"0 / {total}";
+                            _loadingText.IsVisible = true;
+                        }
                     });
-                });
 
-                await BlueprintManager.Init(promptOnLarge: false, progress: progress);
+                    Progress<int> progress = new(value => RefreshLoadProgress(value, total));
 
-                _progressBar?.IsVisible = false;
-                _loadingText?.IsVisible = false;
+                    await BlueprintManager.Init(promptOnLarge: false, progress: progress, ct: ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { /* superseded or page closed */ }
+                catch (InvalidOperationException ex)
+                {
+                    LogManager.Debug($"BlueprintCalculator: reload skipped: {ex.Message}");
+                }
+                catch (Exception ex)
+                {
+                    LogManager.Warn($"BlueprintCalculator: reload failed: {ex.Message}");
+                }
+                finally
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        _progressBar?.IsVisible = false;
+                        _loadingText?.IsVisible = false;
+                        reloadBtn.IsEnabled = true;
 
-                RefreshBlueprintList();
-                ShowPlaceholder();
-                reloadBtn.IsEnabled = true;
+                        if (!ct.IsCancellationRequested)
+                        {
+                            RefreshBlueprintList();
+                            ShowPlaceholder();
+                        }
+                    });
+                }
             };
 
             return new Border
@@ -213,15 +317,10 @@ namespace SEUtilityTools.Pages
 
         private Border BuildBlueprintCard(BlueprintData bp)
         {
-            Bitmap? roundedIcon = null;
-            try
-            {
-                roundedIcon = bp.Icon.Scale(40).Round(20);
-            }
-            catch { }
+            Bitmap roundedIcon = bp.Icon;
 
-            int totalPcu = bp.Blocks.Sum(b => b.PCU);
-            int blockCount = bp.Blocks.Count;
+            int totalPcu = bp.TotalPCU;
+            int blockCount = bp.BlockCount;
 
             Border card = new()
             {
@@ -243,8 +342,19 @@ namespace SEUtilityTools.Pages
                             ClipToBounds = true,
                             Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                             Child = roundedIcon is not null
-                                ? new Image { Source = roundedIcon, Stretch = Stretch.UniformToFill }
-                                : new ic.Icon { Value = "fa-solid fa-cube", FontSize = 18, Foreground = new SolidColorBrush(Color.Parse("#404040")), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                                ? new Image
+                                {
+                                    Source = roundedIcon,
+                                    Stretch = Stretch.UniformToFill
+                                }
+                                : new Icons.Icon
+                                {
+                                    Value = "fa-solid fa-cube",
+                                    FontSize = 18,
+                                    Foreground = new SolidColorBrush(Color.Parse("#404040")),
+                                    HorizontalAlignment = HorizontalAlignment.Center,
+                                    VerticalAlignment = VerticalAlignment.Center
+                                }
                         },
                         new StackPanel
                         {
@@ -262,7 +372,7 @@ namespace SEUtilityTools.Pages
                                 },
                                 new TextBlock
                                 {
-                                    Text = $"{totalPcu:N0} PCU  •  {blockCount:N0} blocks",
+                                    Text = $"{totalPcu:N0} PCU  -  {blockCount:N0} blocks",
                                     Foreground = new SolidColorBrush(Color.Parse("#707070")),
                                     FontSize = 11,
                                     Margin = new Thickness(0, 2, 0, 0)
@@ -321,27 +431,89 @@ namespace SEUtilityTools.Pages
             });
         }
 
+        private sealed record BlueprintRow(string GridSize, int PCU, string IconPath, int Count, string Name);
+
+        private sealed record BlueprintDetailModel(
+            int TotalPCU, int BlockCount, int LargeBlocks, int SmallBlocks, int UniqueTypes,
+            Dictionary<string, int> Materials, List<BlueprintRow> Rows);
+
         private void ShowBlueprintDetail(BlueprintData bp)
         {
             if (_detailArea is null)
                 return;
 
-            _detailArea.Children.Clear();
+            int requestId = Interlocked.Increment(ref _detailRequestId);
+            _detailCts?.Cancel();
+            _detailCts?.Dispose();
+            CancellationTokenSource cts = new();
+            _detailCts = cts;
+            _ = ShowBlueprintDetailAsync(bp, requestId, cts.Token);
+        }
 
-            int totalPcu = bp.Blocks.Sum(b => b.PCU);
-            int blockCount = bp.Blocks.Count;
-            int largeBlocks = bp.Blocks.Count(b => b.GridSize == "Large");
-            int smallBlocks = bp.Blocks.Count(b => b.GridSize == "Small");
+        private async Task ShowBlueprintDetailAsync(BlueprintData bp, int requestId, CancellationToken ct)
+        {
+            try
+            {
+                BlueprintDetailModel model = await Task.Run(() => BuildDetailModel(bp, ct), ct).ConfigureAwait(false);
 
-            Dictionary<string, int> materials = new();
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (ct.IsCancellationRequested || requestId != Volatile.Read(ref _detailRequestId))
+                        return;
+                    if (_detailArea is null)
+                        return;
+
+                    RenderBlueprintDetail(bp, model);
+                });
+            }
+            catch (OperationCanceledException) { /* superseded by a newer selection */ }
+            catch (Exception ex)
+            {
+                LogManager.Warn($"BlueprintCalculator: detail build failed: {ex.Message}");
+            }
+        }
+        
+        private static BlueprintDetailModel BuildDetailModel(BlueprintData bp, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            Dictionary<string, int> materials = [];
             foreach (BlockData block in bp.Blocks)
             {
                 foreach ((string? mat, int count) in block.Material)
                 {
                     materials[mat] = materials.GetValueOrDefault(mat) + count;
                 }
-
             }
+
+            List<BlueprintRow> rows = bp.Blocks
+                .GroupBy(b => (b.GridSize, b.PCU, b.IconPath, b.Name))
+                .Select(g => new BlueprintRow(g.Key.GridSize, g.Key.PCU, g.Key.IconPath, g.Count(), g.Key.Name))
+                .OrderByDescending(x => x.Count)
+                .ToList();
+
+            foreach (BlueprintRow row in rows)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!string.IsNullOrEmpty(row.IconPath))
+                    _ = GetRawIcon(row.IconPath);
+            }
+
+            return new BlueprintDetailModel(bp.TotalPCU, bp.BlockCount, bp.Blocks.Count(b => b.GridSize == "Large"), bp.Blocks.Count(b => b.GridSize == "Small"), bp.Blocks.Select(b => b.Name).Distinct().Count(), materials, rows);
+        }
+
+        private void RenderBlueprintDetail(BlueprintData bp, BlueprintDetailModel model)
+        {
+            if (_detailArea is null)
+                return;
+
+            _detailArea.Children.Clear();
+
+            int totalPcu = model.TotalPCU;
+            int blockCount = model.BlockCount;
+            int largeBlocks = model.LargeBlocks;
+            int smallBlocks = model.SmallBlocks;
+            Dictionary<string, int> materials = model.Materials;
 
             Grid root = new()
             {
@@ -356,12 +528,7 @@ namespace SEUtilityTools.Pages
                 Margin = new Thickness(0, 0, 0, 20)
             };
 
-            Bitmap? roundedIcon = null;
-            try
-            {
-                roundedIcon = bp.Icon.Scale(60).Round(20);
-            }
-            catch { }
+            Bitmap roundedIcon = bp.Icon;
 
             headerPanel.Children.Add(new Border
             {
@@ -376,7 +543,7 @@ namespace SEUtilityTools.Pages
                         Source = roundedIcon,
                         Stretch = Stretch.UniformToFill
                     }
-                    : new ic.Icon
+                    : new Icons.Icon
                     {
                         Value = "fa-solid fa-cube",
                         FontSize = 28, Foreground = new SolidColorBrush(Color.Parse("#404040")),
@@ -455,12 +622,12 @@ namespace SEUtilityTools.Pages
             AddPill("Blocks", $"{blockCount:N0}");
             AddPill("Large Grid", $"{largeBlocks:N0}");
             AddPill("Small Grid", $"{smallBlocks:N0}");
-            AddPill("Unique Types", $"{bp.Blocks.Select(b => b.GridSize + b.PCU).Distinct().Count():N0}");
+            AddPill("Unique Types", $"{model.UniqueTypes:N0}");
 
             Grid.SetRow(pills, 1);
             root.Children.Add(pills);
 
-            Border blockSection = BuildBlockTable(bp);
+            Border blockSection = BuildBlockTable(model.Rows);
             Grid.SetRow(blockSection, 2);
             root.Children.Add(blockSection);
 
@@ -471,7 +638,57 @@ namespace SEUtilityTools.Pages
             _detailArea.Children.Add(root);
         }
 
-        private static Border BuildBlockTable(BlueprintData bp)
+        private static Bitmap? GetRawIcon(string iconPath)
+        {
+            if (_rawIconCache.TryGetValue(iconPath, out Bitmap? cached))
+                return cached;
+
+            Bitmap? decoded = null;
+            try
+            {
+                if (File.Exists(iconPath))
+                {
+                    using FileStream iconFs = new(iconPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    decoded = Bitmap.DecodeToWidth(iconFs, 20, BitmapInterpolationMode.HighQuality);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Debug($"BlueprintCalculator: icon decode failed for '{iconPath}': {ex.Message}");
+            }
+
+            if (decoded is not null)
+                _rawIconCache.TryAdd(iconPath, decoded);
+
+            return decoded;
+        }
+
+        private static Bitmap? GetRoundedIcon(string iconPath)
+        {
+            if (_roundedIconCache.TryGetValue(iconPath, out Bitmap? cached))
+                return cached;
+
+            Bitmap? raw = GetRawIcon(iconPath);
+            if (raw is null)
+                return null;
+
+            Bitmap? rounded = null;
+            try
+            {
+                rounded = raw.Round(10);
+            }
+            catch (Exception ex)
+            {
+                LogManager.Debug($"BlueprintCalculator: icon round failed for '{iconPath}': {ex.Message}");
+            }
+
+            if (rounded is not null)
+                _roundedIconCache.TryAdd(iconPath, rounded);
+
+            return rounded;
+        }
+
+        private static Border BuildBlockTable(IReadOnlyList<BlueprintRow> rows)
         {
             Grid tableGrid = new()
             {
@@ -514,15 +731,14 @@ namespace SEUtilityTools.Pages
             Grid.SetRow(headerBorder, 0);
             tableGrid.Children.Add(headerBorder);
 
-            List<(string GridSize, int PCU, string IconPath, int Count, string Name)> grouped = bp.Blocks
-                .GroupBy(b => (b.GridSize, b.PCU, b.IconPath, b.Name))
-                .Select(g => (g.Key.GridSize, g.Key.PCU, g.Key.IconPath, Count: g.Count(), g.Key.Name))
-                .OrderByDescending(x => x.Count)
-                .ToList();
-
             StackPanel rowsPanel = new();
-            foreach ((string gridSize, int pcu, string iconPath, int count, string name) in grouped)
+            foreach (BlueprintRow row in rows)
             {
+                string gridSize = row.GridSize;
+                int pcu = row.PCU;
+                string iconPath = row.IconPath;
+                int count = row.Count;
+                string blockName = string.IsNullOrWhiteSpace(row.Name) ? "Unknown Block" : row.Name;
                 Grid rowGrid = new()
                 {
                     ColumnDefinitions = new ColumnDefinitions("*,120,100")
@@ -535,24 +751,29 @@ namespace SEUtilityTools.Pages
                     VerticalAlignment = VerticalAlignment.Center
                 };
 
-                if (File.Exists(iconPath))
+                if (!string.IsNullOrEmpty(iconPath) && GetRoundedIcon(iconPath) is { } icon)
                 {
-                    try
+                    nameCell.Children.Add(new Image
                     {
-                        nameCell.Children.Add(new Image
-                        {
-                            Source = new Bitmap(iconPath).Scale(20).Round(10),
-                            Width = 20,
-                            Height = 20
-                        });
-                    }
-                    catch { }
+                        Source = icon,
+                        Width = 20,
+                        Height = 20
+                    });
                 }
 
                 nameCell.Children.Add(new TextBlock
                 {
-                    Text = $"×{count}",
+                    Text = blockName,
                     Foreground = new SolidColorBrush(Color.Parse("#c0c0c0")),
+                    FontSize = 13,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+
+                nameCell.Children.Add(new TextBlock
+                {
+                    Text = $"×{count}",
+                    Foreground = new SolidColorBrush(Color.Parse("#707070")),
                     FontSize = 13,
                     VerticalAlignment = VerticalAlignment.Center
                 });
@@ -605,7 +826,7 @@ namespace SEUtilityTools.Pages
         {
             bool expanded = false;
 
-            ic.Icon chevron = new()
+            Icons.Icon chevron = new()
             {
                 Value = "fa-solid fa-chevron-right",
                 FontSize = 11,
@@ -667,6 +888,23 @@ namespace SEUtilityTools.Pages
 
             foreach ((string? mat, int count) in materials.OrderByDescending(m => m.Value))
             {
+                TextBlock nameTb = new()
+                {
+                    Text = mat,
+                    Foreground = new SolidColorBrush(Color.Parse("#c0c0c0")),
+                    FontSize = 13
+                };
+
+                TextBlock countTb = new()
+                {
+                    Text = $"{count:N0}",
+                    Foreground = new SolidColorBrush(Color.Parse("#707070")),
+                    FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+
+                Grid.SetColumn(countTb, 1);
+
                 matPanel.Children.Add(new Border
                 {
                     BorderBrush = new SolidColorBrush(Color.Parse("#1c1c1c")),
@@ -677,24 +915,11 @@ namespace SEUtilityTools.Pages
                         ColumnDefinitions = new ColumnDefinitions("*,Auto"),
                         Children =
                         {
-                            new TextBlock
-                            {
-                                Text = mat,
-                                Foreground = new SolidColorBrush(Color.Parse("#c0c0c0")),
-                                FontSize = 13
-                            },
-                            new TextBlock
-                            {
-                                Text = $"{count:N0}",
-                                Foreground = new SolidColorBrush(Color.Parse("#707070")),
-                                FontSize = 13,
-                                HorizontalAlignment = HorizontalAlignment.Right
-                            }
+                            nameTb,
+                            countTb
                         }
                     }
                 });
-
-                Grid.SetColumn(((Grid)((Border)matPanel.Children.Last()).Child!).Children[1], 1);
             }
 
             headerBtn.Click += (_, _) =>
@@ -752,6 +977,22 @@ namespace SEUtilityTools.Pages
             RefreshBlueprintList();
             if (_selectedBlueprint is null)
                 ShowPlaceholder();
+            _ = EnsureBlueprintsLoadedAsync();
+        }
+
+        public override void OnClosed()
+        {
+            try
+            {
+                _loadCts?.Cancel();
+            }
+            catch (ObjectDisposedException) { }
+            
+            try
+            {
+                _detailCts?.Cancel();
+            }
+            catch (ObjectDisposedException) { }
         }
     }
 }

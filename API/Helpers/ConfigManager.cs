@@ -6,6 +6,8 @@ namespace SEUtilityTools.API.Helpers
     public static class ConfigManager
     {
         public static string ConfigPath = Path.Combine(AppContext.BaseDirectory, "config.yml");
+        
+        private static readonly Lock _configLock = new();
 
         public static Config Config { get; set; } = new();
 
@@ -26,31 +28,42 @@ namespace SEUtilityTools.API.Helpers
 
         public static void LoadConfig()
         {
-            if (!File.Exists(ConfigPath))
+            lock (_configLock)
             {
-                SaveDefaultConfig();
-                return;
-            }
+                if (!File.Exists(ConfigPath))
+                {
+                    SaveDefaultConfigCore();
+                    return;
+                }
 
-            string text = File.ReadAllText(ConfigPath);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                SaveDefaultConfig();
-                return;
-            }
+                string text = File.ReadAllText(ConfigPath);
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    SaveDefaultConfigCore();
+                    return;
+                }
 
-            try
-            {
-                Config = YamlConfig.Deserializer.Deserialize<Config>(text) ?? new();
-            }
-            catch (Exception ex)
-            {
-                LogManager.Warn($"Failed to read config: {ex}");
-                SaveConfig();
+                try
+                {
+                    Config = YamlConfig.Deserializer.Deserialize<Config>(text) ?? new();
+                }
+                catch (Exception ex)
+                {
+                    LogManager.Warn($"Failed to read config: {ex}");
+                    SaveConfigLocked();
+                }
             }
         }
 
         public static void SaveConfig()
+        {
+            lock (_configLock)
+            {
+                SaveConfigLocked();
+            }
+        }
+
+        private static void SaveConfigLocked()
         {
             try
             {
@@ -63,6 +76,14 @@ namespace SEUtilityTools.API.Helpers
         }
 
         public static void SaveDefaultConfig()
+        {
+            lock (_configLock)
+            {
+                SaveDefaultConfigCore();
+            }
+        }
+
+        private static void SaveDefaultConfigCore()
         {
             if (!Directory.Exists(Config.SpaceEngineersDirectory))
             {
@@ -77,7 +98,7 @@ namespace SEUtilityTools.API.Helpers
                     Config.SpaceEngineersDirectory = input;
             }
 
-            SaveConfig();
+            SaveConfigLocked();
         }
 
         public static bool MergeDefaults()
@@ -105,18 +126,21 @@ namespace SEUtilityTools.API.Helpers
 
         public static bool EnsureKey(string key, object defaultValue)
         {
-            PropertyInfo? prop = typeof(Config).GetProperty(key);
-            if (prop == null || !prop.CanRead || !prop.CanWrite)
-                return false;
-
-            if (prop.GetValue(Config) == null)
+            lock (_configLock)
             {
-                prop.SetValue(Config, defaultValue);
-                SaveConfig();
-                return true;
-            }
+                PropertyInfo? prop = typeof(Config).GetProperty(key);
+                if (prop == null || !prop.CanRead || !prop.CanWrite)
+                    return false;
 
-            return false;
+                if (prop.GetValue(Config) == null)
+                {
+                    prop.SetValue(Config, defaultValue);
+                    SaveConfigLocked();
+                    return true;
+                }
+
+                return false;
+            }
         }
     }
 }

@@ -20,7 +20,7 @@ static class Program
     private const int ATTACH_PARENT_PROCESS = -1;
 #endif
 
-    public static Version Version = new(1, 1, 0);
+    public static readonly Version Version = new(1, 2, 0);
     public static event Action? ApplicationStart;
     public static Config Config => ConfigManager.Config;
 
@@ -39,6 +39,9 @@ static class Program
             ev.SetObserved();
         };
 
+        YamlConfig.Init();
+        ConfigManager.Init();
+
         if (args.Contains("--console") || Config.Debug)
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -52,13 +55,9 @@ static class Program
             LogManager.Info("Console started, showing logs...");
         }
 
-        YamlConfig.Init();
 
         if (Config.ConvertIconsOnStart)
-        {
-            await ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "Cubes"));
-            await ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "component"), outputDir: "ConvertedComponents");
-        }
+            await Task.WhenAll(ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "Cubes")), ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "component"), outputDir: "ConvertedComponents")).ConfigureAwait(false);
 
         AppBuilder appBuilder = BuildAvaloniaApp();
         appBuilder.StartWithClassicDesktopLifetime(args);
@@ -67,11 +66,8 @@ static class Program
         LogManager.SaveLogs();
     }
 
-    private static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-            .WithInterFont()
-            .LogToTrace();
+    private static AppBuilder BuildAvaloniaApp()
+        => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace();
 
     private static async Task HandleCrashAsync(Exception ex)
     {
@@ -84,7 +80,7 @@ static class Program
 
             if (result)
             {
-                (HttpStatusCode status, HttpContent _, string? size) = await LogManager.SendReportAsync();
+                (HttpStatusCode status, string? size) = await LogManager.SendReportAsync();
                 await ShowMessageAsync($"Log report upload {(status == HttpStatusCode.OK ? "succeeded" : "failed")} ({size})", "Upload Result");
             }
             else

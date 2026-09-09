@@ -1,21 +1,27 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
-using SEUtilityTools.API.NET;
 
 namespace SEUtilityTools.API.Helpers
 {
-    public class LogManager
+    public static class LogManager
     {
-        public class Log(string msg, LogSeverity level, DateTime timeStamp)
+        public class Log
         {
-#pragma warning disable CS9124 // Parameter is captured into the state of the enclosing type and its value is also used to initialize a field, property, or event.
-            public string Message { get; set; } = msg;
-            public LogSeverity Level { get; set; } = level;
-            public DateTime TimeStamp { get; set; } = timeStamp;
-#pragma warning restore CS9124 // Parameter is captured into the state of the enclosing type and its value is also used to initialize a field, property, or event.
+            public string Message { get; set; }
+            public LogSeverity Level { get; set; }
+            public DateTime TimeStamp { get; set; }
 
-            public override string ToString() => $"[{timeStamp.Year}-{timeStamp.Month}-{timeStamp.Day} {timeStamp.Hour}:{timeStamp.Minute}:{timeStamp.Second}]  {Level}  [MERToolbox] {msg}";
+            public Log(string msg, LogSeverity level, DateTime timeStamp)
+            {
+                Message = msg;
+                Level = level;
+                TimeStamp = timeStamp;
+            }
+
+            public override string ToString()
+                => $"[{TimeStamp:yyyy-MM-dd HH:mm:ss}]  {Level}  [SEUtilityTools] {Message}";
         }
 
         public enum LogSeverity
@@ -28,68 +34,65 @@ namespace SEUtilityTools.API.Helpers
             Silent
         }
 
-        public static List<Log> Logs = [];
+        private const int MaxLogCount = 5000;
+        private static readonly ConcurrentQueue<Log> _logs = new();
+        private static readonly Lock _consoleLock = new();
+        private static readonly HttpClient _httpClient = new();
         private static readonly string LogDirectory = "logs";
-        public static bool MessageSent;
+
+        public static IReadOnlyList<Log> Logs => _logs.ToArray();
+
+        private static void EnqueueLog(Log log)
+        {
+            _logs.Enqueue(log);
+            while (_logs.Count > MaxLogCount && _logs.TryDequeue(out _)) { }
+        }
 
         public static void Info(string message)
         {
-            Logs.Add(new(message, LogSeverity.Info, DateTime.Now));
-            Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} [INFO] {message}");
-            Console.ResetColor();
+            EnqueueLog(new(message, LogSeverity.Info, DateTime.Now));
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [INFO] {message}", ConsoleColor.Cyan);
         }
 
         public static void Warn(string message)
         {
-            Logs.Add(new(message, LogSeverity.Warning, DateTime.Now));
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} [WARN] {message}");
-            Console.ResetColor();
+            EnqueueLog(new(message, LogSeverity.Warning, DateTime.Now));
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [WARN] {message}", ConsoleColor.Yellow);
         }
 
         public static void Error(string message)
         {
-            Logs.Add(new(message, LogSeverity.Error, DateTime.Now));
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} [ERROR] {message}");
-            Console.ResetColor();
+            EnqueueLog(new(message, LogSeverity.Error, DateTime.Now));
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [ERROR] {message}", ConsoleColor.Red);
         }
 
         public static void Debug(string message)
         {
-            Logs.Add(new(message, LogSeverity.Debug, DateTime.Now));
+            EnqueueLog(new(message, LogSeverity.Debug, DateTime.Now));
             if (Program.Config.Debug)
-            {
-                Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine($"{DateTime.Now:HH:mm:ss} [DEBUG] {message}");
-                Console.ResetColor();
-            }
+                WriteConsole($"{DateTime.Now:HH:mm:ss} [DEBUG] {message}", ConsoleColor.Green);
         }
 
         public static void Critical(string message)
         {
-            Logs.Add(new(message, LogSeverity.Critical, DateTime.Now));
-            Console.ForegroundColor = ConsoleColor.DarkRed;
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} [CRITICAL] {message}");
-            Console.ResetColor();
+            EnqueueLog(new(message, LogSeverity.Critical, DateTime.Now));
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [CRITICAL] {message}", ConsoleColor.DarkRed);
         }
 
         public static void Silent(string message) =>
-            Logs.Add(new(message, LogSeverity.Silent, DateTime.Now));
+            EnqueueLog(new(message, LogSeverity.Silent, DateTime.Now));
 
-        public static string RetriveString(HttpContent response)
+        private static void WriteConsole(string message, ConsoleColor color)
         {
-            if (response is null)
-                return string.Empty;
-
-            Task<string> String = Task.Run(response.ReadAsStringAsync);
-            String.Wait();
-
-            return String.Result;
+            lock (_consoleLock)
+            {
+                Console.ForegroundColor = color;
+                Console.WriteLine(message);
+                Console.ResetColor();
+            }
         }
 
-        internal static async Task<(HttpStatusCode statusCode, HttpContent content)> ShareLogsAsync(string data, Exception? ex = null)
+        internal static async Task<(HttpStatusCode statusCode, string responseBody)> ShareLogsAsync(string data, Exception? ex = null, CancellationToken ct = default)
         {
             try
             {
@@ -97,18 +100,14 @@ namespace SEUtilityTools.API.Helpers
                 {
                     ["version"] = Program.Version.ToString(3),
                     ["timestamp"] = DateTime.UtcNow.ToString("o"),
-                    
                     ["exception_type"] = ex?.GetType().FullName ?? "Unknown",
                     ["exception_message"] = ex?.Message ?? "No exception provided",
                     ["stack_trace"] = ex?.StackTrace ?? "",
                     ["inner_exception"] = ex?.InnerException?.ToString() ?? "",
-                    
                     ["context"] = data,
-                    
                     ["os_version"] = Environment.OSVersion.ToString(),
                     ["clr_version"] = Environment.Version.ToString(),
                     ["is_64bit"] = Environment.Is64BitOperatingSystem.ToString(),
-                    
                     ["uptime_seconds"] = ((int)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds).ToString(),
                     ["memory_usage_mb"] = (Process.GetCurrentProcess().WorkingSet64 / 1024 / 1024).ToString(),
                     ["thread_count"] = Process.GetCurrentProcess().Threads.Count.ToString(),
@@ -118,73 +117,87 @@ namespace SEUtilityTools.API.Helpers
                 string url = $"https://selogs.thaumiel-servers.workers.dev/error?{queryString}";
 
                 using StringContent content = new(data, Encoding.UTF8, "text/plain");
-                HttpClient client = new();
-                using HttpResponseMessage response = await client.PutAsync(url, content).ConfigureAwait(false);
+                using HttpResponseMessage response = await _httpClient.PutAsync(url, content, ct).ConfigureAwait(false);
 
-                HttpContent responseContent = null!;
-                if (response.Content != null)
-                {
-                    string responseString = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    responseContent = new StringContent(responseString, Encoding.UTF8, "application/json");
-                }
-
-                return (response.StatusCode, responseContent);
+                string responseString = response.Content is not null ? await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false) : string.Empty;
+                return (response.StatusCode, responseString);
             }
-            catch (HttpRequestException)
-            {
-                throw;
-            }
-            catch (TaskCanceledException)
-            {
-                throw;
-            }
+            catch (HttpRequestException) { throw; }
+            catch (TaskCanceledException) { throw; }
         }
 
-        public static async Task<(HttpStatusCode statusCode, HttpContent content, string readableSize)> SendReportAsync()
+        public static async Task<(HttpStatusCode statusCode, string readableSize)> SendReportAsync(CancellationToken ct = default)
         {
-            if (Logs.Count == 0)
+            if (_logs.IsEmpty)
             {
                 Warn("You have no logs!");
-                return (HttpStatusCode.Forbidden, null, null)!;
+                return (HttpStatusCode.Forbidden, null)!;
             }
 
-            string formattedContent = await Task.Run(() => FormatLogsForReport()).ConfigureAwait(false);
+            Log[] snapshot = _logs.ToArray();
+
+            string formattedContent = await Task.Run(() => FormatLogsForReport(snapshot), ct).ConfigureAwait(false);
 
             int byteSize = Encoding.UTF8.GetByteCount(formattedContent);
             string readableSize = byteSize switch
             {
                 < 1024 => $"{byteSize} bytes",
-                < 1024 * 1024 => $"{(byteSize / 1024.0):F2} KB",
-                _ => $"{(byteSize / 1024.0 / 1024.0):F2} MB"
+                < 1024 * 1024 => $"{byteSize / 1024.0:F2} KB",
+                _ => $"{byteSize / 1024.0 / 1024.0:F2} MB"
             };
 
             try
             {
-                var (statusCode, content) = await ShareLogsAsync(formattedContent).ConfigureAwait(false);
-
-                if (statusCode == HttpStatusCode.OK)
-                    MessageSent = true;
-
-                return (statusCode, content, readableSize);
+                (HttpStatusCode statusCode, string _) = await ShareLogsAsync(formattedContent, ct: ct).ConfigureAwait(false);
+                return (statusCode, readableSize);
             }
             catch (HttpRequestException ex)
             {
                 Error($"HTTP error during log upload: {ex.Message}");
-                return (HttpStatusCode.ServiceUnavailable, null, readableSize)!;
+                return (HttpStatusCode.ServiceUnavailable, readableSize)!;
             }
             catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
             {
                 Error("Log upload timed out");
-                return (HttpStatusCode.RequestTimeout, null, readableSize)!;
+                return (HttpStatusCode.RequestTimeout, readableSize)!;
             }
             catch (Exception ex)
             {
                 Error($"Unexpected error during log upload: {ex.Message}");
-                return (HttpStatusCode.InternalServerError, null, readableSize)!;
+                return (HttpStatusCode.InternalServerError, readableSize)!;
             }
         }
 
-        private static string FormatLogsForReport()
+        public static void SaveLogs()
+        {
+            Log[] snapshot = _logs.ToArray();
+
+            try
+            {
+                string dir = Path.Combine(AppContext.BaseDirectory, LogDirectory);
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+
+                string filepath = Path.Combine(dir, $"log_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.txt");
+
+                using StreamWriter writer = new(filepath);
+                writer.WriteLine($"=== Log Session - {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===");
+                writer.WriteLine();
+
+                foreach (Log log in snapshot)
+                {
+                    writer.WriteLine($"[{log.TimeStamp:yyyy-MM-dd HH:mm:ss}] [{log.Level}] {log.Message}");
+                }
+
+                WriteConsole($"Logs saved to {filepath}", ConsoleColor.Green);
+            }
+            catch (Exception ex)
+            {
+                WriteConsole($"Failed to save logs: {ex.Message}", ConsoleColor.Red);
+            }
+        }
+
+        private static string FormatLogsForReport(Log[] snapshot)
         {
             StringBuilder sb = new();
 
@@ -193,24 +206,24 @@ namespace SEUtilityTools.API.Helpers
             sb.AppendLine("║                           Log Report                              ║");
             sb.AppendLine("╚═══════════════════════════════════════════════════════════════════╝");
             sb.AppendLine();
-
             sb.AppendLine($"Generated: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
-            sb.AppendLine($"Total Entries: {Logs.Count}");
+            sb.AppendLine($"Total Entries: {snapshot.Length}");
 
-            var logSummary = Logs.GroupBy(h => h.Level).ToDictionary(g => g.Key, g => g.Count());
-
+            Dictionary<LogSeverity, int> summary = snapshot.GroupBy(h => h.Level).ToDictionary(g => g.Key, g => g.Count());
             sb.AppendLine("Log Level Summary:");
-            foreach (var kvp in logSummary.OrderByDescending(x => x.Value))
+            foreach (KeyValuePair<LogSeverity, int> kvp in summary.OrderByDescending(x => x.Value))
+            {
                 sb.AppendLine($"  • {kvp.Key}: {kvp.Value} entries");
+            }
 
             sb.AppendLine();
 
-            if (Logs.Count > 0)
+            if (snapshot.Length > 0)
             {
-                DateTimeOffset firstLog = Logs.First().TimeStamp;
-                DateTimeOffset lastLog = Logs.Last().TimeStamp;
-                sb.AppendLine($"Time Range: {firstLog:yyyy-MM-dd HH:mm:ss} to {lastLog:yyyy-MM-dd HH:mm:ss}");
-                sb.AppendLine($"Duration: {lastLog - firstLog}");
+                DateTimeOffset first = snapshot.First().TimeStamp;
+                DateTimeOffset last = snapshot.Last().TimeStamp;
+                sb.AppendLine($"Time Range: {first:yyyy-MM-dd HH:mm:ss} to {last:yyyy-MM-dd HH:mm:ss}");
+                sb.AppendLine($"Duration: {last - first}");
                 sb.AppendLine();
             }
 
@@ -219,15 +232,14 @@ namespace SEUtilityTools.API.Helpers
             sb.AppendLine("═══════════════════════════════════════════════════════════════════");
             sb.AppendLine();
 
-            var groupedLogs = Logs.GroupBy(h => h.Level).OrderBy(g => GetLogLevelPriority(g.Key));
-
-            foreach (var group in groupedLogs)
+            foreach (IGrouping<LogSeverity, Log>? group in snapshot.GroupBy(h => h.Level).OrderBy(g => GetLogLevelPriority(g.Key)))
             {
                 sb.AppendLine($"┌─ {group.Key} LOGS ({group.Count()} entries) ─");
                 sb.AppendLine();
-
                 foreach (Log entry in group)
+                {
                     sb.AppendLine(FormatLogEntry(entry));
+                }
 
                 sb.AppendLine();
             }
@@ -237,62 +249,27 @@ namespace SEUtilityTools.API.Helpers
             sb.AppendLine("═══════════════════════════════════════════════════════════════════");
             sb.AppendLine();
 
-            foreach (Log element in Logs)
-                sb.AppendLine($"{element}");
+            foreach (Log element in snapshot)
+            {
+                sb.AppendLine(element.ToString());
+            }
 
             sb.AppendLine();
             return sb.ToString();
         }
 
-        private static int GetLogLevelPriority(LogSeverity level)
+        private static int GetLogLevelPriority(LogSeverity level) => level switch
         {
-            return level switch
-            {
-                LogSeverity.Critical => 0,
-                LogSeverity.Error => 1,
-                LogSeverity.Warning => 2,
-                LogSeverity.Info => 3,
-                LogSeverity.Debug => 4,
-                LogSeverity.Silent => 5,
-                _ => 8
-            };
-        }
+            LogSeverity.Critical => 0,
+            LogSeverity.Error => 1,
+            LogSeverity.Warning => 2,
+            LogSeverity.Info => 3,
+            LogSeverity.Debug => 4,
+            LogSeverity.Silent => 5,
+            _ => 8
+        };
 
         private static string FormatLogEntry(Log entry)
-        {
-            string timestamp = entry.TimeStamp.ToString("HH:mm:ss.fff");
-            string errorPart = entry.Level.ToString();
-
-            return $" {timestamp} │ {errorPart}{entry.Message}";
-        }
-
-        public static void SaveLogs()
-        {
-            try
-            {
-                if (!Directory.Exists(Path.Combine(AppContext.BaseDirectory, LogDirectory)))
-                    Directory.CreateDirectory(LogDirectory);
-
-                string filename = $"log_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.txt";
-                string filepath = Path.Combine(AppContext.BaseDirectory, LogDirectory, filename);
-
-                using StreamWriter writer = new(filepath);
-                writer.WriteLine($"=== Log Session - {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===");
-                writer.WriteLine();
-
-                foreach (Log log in Logs)
-                    writer.WriteLine($"[{log.TimeStamp:yyyy-MM-dd HH:mm:ss}] [{log.Level}] {log.Message}");
-
-                Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine($"Logs saved to {filepath}");
-                Console.ResetColor();
-            }
-            catch (Exception ex)
-            {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine($"Failed to save logs: {ex.Message}");
-                Console.ResetColor();
-            }
-        }
+            => $" {entry.TimeStamp:HH:mm:ss.fff} │ {entry.Level}{entry.Message}";
     }
 }

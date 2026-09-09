@@ -8,5 +8,8 @@ namespace SEUtilityTools.API.Data
         public string Folder { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public List<BlockData> Blocks { get; set; } = [];
+        public List<PlacedBlock> PlacedBlocks { get; set; } = [];
+        public int TotalPCU { get; set; }
+        public int BlockCount { get; set; }
     }
 }

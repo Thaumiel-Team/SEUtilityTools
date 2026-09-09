@@ -26,9 +26,7 @@ namespace SEUtilityTools
         {
             try
             {
-                ConfigManager.Init();
-                await BlockManager.Init();
-                await VersionManager.Init();
+                await Task.WhenAll(BlockManager.Init(), VersionManager.Init()).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

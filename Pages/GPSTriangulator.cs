@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -11,7 +8,7 @@ using Avalonia.Media;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
 using SEUtilityTools.API.Struct;
-using ic = Projektanker.Icons.Avalonia;
+using Icons = Projektanker.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
@@ -37,8 +34,9 @@ namespace SEUtilityTools.Pages
                 ColumnDefinitions = new ColumnDefinitions("280,*")
             };
 
-            Grid.SetColumn(BuildLeftPanel(), 0);
-            root.Children.Add(BuildLeftPanel());
+            Border left = BuildLeftPanel();
+            Grid.SetColumn(left, 0);
+            root.Children.Add(left);
 
             _resultArea = new Panel { Background = new SolidColorBrush(Color.Parse("#0f0f0f")) };
             Grid.SetColumn(_resultArea, 1);
@@ -204,7 +202,7 @@ namespace SEUtilityTools.Pages
         {
             Button deleteBtn = new()
             {
-                Content = new ic::Icon
+                Content = new Icons.Icon
                 {
                     Value = "fa-solid fa-trash",
                     FontSize = 11,
@@ -418,7 +416,7 @@ namespace SEUtilityTools.Pages
                     Spacing = 6,
                     Children =
                     {
-                        new ic::Icon
+                        new Icons.Icon
                         {
                             Value = "fa-solid fa-copy",
                             FontSize = 11,
@@ -452,7 +450,7 @@ namespace SEUtilityTools.Pages
                         Spacing = 6,
                         Children =
                         {
-                            new ic::Icon
+                            new Icons.Icon
                             {
                                 Value = "fa-solid fa-check",
                                 FontSize = 11,

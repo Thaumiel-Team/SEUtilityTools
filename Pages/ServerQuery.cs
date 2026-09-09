@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -8,7 +8,7 @@ using Avalonia.Media;
 using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
-using ic = Projektanker.Icons.Avalonia;
+using Icons = Projektanker.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
@@ -40,8 +40,9 @@ namespace SEUtilityTools.Pages
                 ColumnDefinitions = new ColumnDefinitions("280,*")
             };
 
-            Grid.SetColumn(BuildLeftPanel(), 0);
-            root.Children.Add(BuildLeftPanel());
+            Border left = BuildLeftPanel();
+            Grid.SetColumn(left, 0);
+            root.Children.Add(left);
 
             _detailArea = new Panel { Background = new SolidColorBrush(Color.Parse("#0f0f0f")) };
             Grid.SetColumn(_detailArea, 1);
@@ -103,7 +104,7 @@ namespace SEUtilityTools.Pages
         {
             TextBox ipBox = new()
             {
-                Watermark = "IP:Port  —  e.g. 64.20.60.18:27017",
+                Watermark = "IP:Port  �  e.g. 64.20.60.18:27017",
                 Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.Parse("#333333")),
@@ -138,7 +139,7 @@ namespace SEUtilityTools.Pages
                     return;
 
                 queryBtn.IsEnabled = false;
-                queryBtn.Content = "Querying…";
+                queryBtn.Content = "Querying�";
 
                 ServerData? result = await ServerManager.QueryServerAsync(host, port);
 
@@ -196,7 +197,7 @@ namespace SEUtilityTools.Pages
         {
             Button refreshBtn = new()
             {
-                Content = new ic::Icon
+                Content = new Icons.Icon
                 {
                     Value = "fa-solid fa-rotate",
                     FontSize = 11,
@@ -213,7 +214,7 @@ namespace SEUtilityTools.Pages
 
             Button joinBtn = new()
             {
-                Content = new ic::Icon
+                Content = new Icons.Icon
                 {
                     Value = "fa-solid fa-arrow-right-to-bracket",
                     FontSize = 11,
@@ -269,7 +270,7 @@ namespace SEUtilityTools.Pages
                     },
                     new TextBlock
                     {
-                        Text = $"{server.Ip}:{server.Port}  •  {server.PlayerCount}/{server.MaxPlayers} players",
+                        Text = $"{server.Ip}:{server.Port}  �  {server.PlayerCount}/{server.MaxPlayers} players",
                         Foreground = new SolidColorBrush(Color.Parse("#707070")),
                         FontSize = 11,
                         Margin = new Thickness(0, 2, 0, 0),
@@ -503,7 +504,7 @@ namespace SEUtilityTools.Pages
                     rowGrid.Children.Add(tb);
                 }
 
-                AddCell(string.IsNullOrWhiteSpace(player.Name) ? "—" : player.Name, 0);
+                AddCell(string.IsNullOrWhiteSpace(player.Name) ? "�" : player.Name, 0);
                 AddCell(player.Duration.ToString(@"hh\:mm\:ss"), 1, true);
 
                 rowsPanel.Children.Add(new Border

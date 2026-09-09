@@ -3,3 +3,4 @@
 /bin
 /nuget.config
 /obj
+*.json
