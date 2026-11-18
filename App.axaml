@@ -1,6 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ic="using:Projektanker.Icons.Avalonia"
+             xmlns:ic="using:Optris.Icons.Avalonia"
              xmlns:controls="clr-namespace:SEUtilityTools.API.Helpers"
              x:Class="SEUtilityTools.App"
              RequestedThemeVariant="Dark">

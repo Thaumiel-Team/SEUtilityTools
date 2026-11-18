@@ -45,7 +45,7 @@ namespace SEUtilityTools.API.Helpers
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 LogManager.Warn($"Query timed out for {host}:{port} after {QueryTimeout.TotalSeconds:F0}s");
-                NotificationManager.Show($"Query timed out for {host}:{port}", "Query Failed", NotificationSeverity.Warning, TimeSpan.FromSeconds(5));
+                NotificationManager.Show($"Query timed out for {host}:{port} after {QueryTimeout.TotalSeconds:F0}s", "Query Failed", NotificationSeverity.Warning, TimeSpan.FromSeconds(5));
                 return null;
             }
             catch (OperationCanceledException)
@@ -70,30 +70,22 @@ namespace SEUtilityTools.API.Helpers
                 Port = port
             };
 
-            try
-            {
-                conn.Connect();
+            conn.Connect();
 
-                InfoResponse infoResp = conn.GetInfo();
-                PlayerResponse playersResp = conn.GetPlayers();
+            InfoResponse infoResp = conn.GetInfo();
+            PlayerResponse playersResp = conn.GetPlayers();
 
-                return new()
-                {
-                    Name = infoResp?.Name ?? string.Empty,
-                    PlayerCount = infoResp?.Players ?? 0,
-                    MaxPlayers = infoResp?.MaxPlayers ?? 0,
-                    Players = playersResp.Players ?? [],
-                    Ip = host,
-                    Port = port,
-                    PlayerResponse = playersResp ?? new(),
-                    InfoResponse = infoResp ?? new(),
-                };
-            }
-            finally
+            return new()
             {
-                if (conn is IDisposable disposable)
-                    disposable.Dispose();
-            }
+                Name = infoResp?.Name ?? string.Empty,
+                PlayerCount = infoResp?.Players ?? 0,
+                MaxPlayers = infoResp?.MaxPlayers ?? 0,
+                Players = playersResp.Players ?? [],
+                Ip = host,
+                Port = port,
+                PlayerResponse = playersResp ?? new(),
+                InfoResponse = infoResp ?? new(),
+            };
         }
 
         private static async Task RaiseQueriedAsync(ServerData info)
@@ -104,7 +96,9 @@ namespace SEUtilityTools.API.Helpers
             try
             {
                 if (Dispatcher.UIThread.CheckAccess())
+                {
                     OnSentQuery.Invoke(info);
+                }
                 else
                     await Dispatcher.UIThread.InvokeAsync(() => OnSentQuery?.Invoke(info));
             }

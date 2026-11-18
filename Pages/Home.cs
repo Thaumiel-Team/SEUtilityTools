@@ -5,11 +5,11 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using SEUtilityTools.API.Interface;
-using Icons = Projektanker.Icons.Avalonia;
+using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
-    public class Home : Page
+    public class Home : API.Interface.Page
     {
         private readonly Action<string> _openPage;
 
@@ -64,31 +64,50 @@ namespace SEUtilityTools.Pages
                 "fa-cubes",
                 "Blueprint Calculator",
                 "Browse local blueprints and inspect PCU, block counts, and required materials.",
-                "BlueprintCalculator"));
+                "BlueprintCalculator"
+            ));
+
+            cards.Children.Add(BuildCard(
+                "fa-code-compare",
+                "Blueprint Compare",
+                "Compare two blueprints side by side: PCU, blocks, mass and material cost deltas.",
+                "BlueprintCompare"
+            ));
+
+            cards.Children.Add(BuildCard(
+                "fa-bolt",
+                "Power Calculator",
+                "Balance reactors, batteries, solar and wind against idle and peak demand.",
+                "PowerCalculator"
+            ));
 
             cards.Children.Add(BuildCard(
                 "fa-rocket",
                 "Thruster Calculator",
                 "Compute lift and hover capability from live planet gravity, atmosphere, and thruster data.",
-                "ThrusterCalculator"));
+                "ThrusterCalculator"
+            ));
 
             cards.Children.Add(BuildCard(
                 "fa-server",
                 "Server Query",
                 "Query any Space Engineers server for live players, slots, and session times.",
-                "ServerQuery"));
+                "ServerQuery"
+            ));
 
             cards.Children.Add(BuildCard(
                 "fa-location-crosshairs",
                 "GPS Triangulator",
                 "Calculate a position from multiple GPS coordinates.",
-                "GPSTriangulator"));
+                "GPSTriangulator"
+            ));
 
             cards.Children.Add(BuildCard(
                 "fa-gear",
                 "Settings",
                 "Configure your Space Engineers directory and app behavior.",
-                "Settings"));
+                "Settings"
+            ));
 
             return new ScrollViewer
             {

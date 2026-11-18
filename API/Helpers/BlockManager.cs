@@ -2,6 +2,7 @@ using SEUtilityTools.API.Binary;
 using SEUtilityTools.API.Data;
 using System.Collections.Concurrent;
 using System.Xml;
+using System.Xml.Linq;
 
 namespace SEUtilityTools.API.Helpers
 {
@@ -10,52 +11,68 @@ namespace SEUtilityTools.API.Helpers
         private static string SePath => Path.Combine(Program.Config.SpaceEngineersDirectory, "Content", "Data", "CubeBlocks");
         private static readonly string _cacheDir = Path.Combine(AppContext.BaseDirectory, "BlockData");
 
-        private const string CacheSuffix = "-BlockData2.bin";
-        private const string LegacyCacheSuffix = "-BlockData.bin";
+        private const string CacheSuffix = "-BlockData3.bin";   
 
         public static IReadOnlyDictionary<string, BlockData> Blocks
         {
             get => _blocks;
             private set => _blocks = value;
         }
+        
         private static volatile IReadOnlyDictionary<string, BlockData> _blocks = new Dictionary<string, BlockData>();
+        private static readonly SemaphoreSlim _initGate = new(1, 1);
+        private static int _missingIconCount;
 
         public static async Task Init()
         {
-            string sePath = SePath;
-
-            foreach (string legacy in Directory.Exists(_cacheDir) ? Directory.EnumerateFiles(_cacheDir, $"*{LegacyCacheSuffix}", SearchOption.TopDirectoryOnly) : [])
-            {
-                if (legacy.EndsWith(CacheSuffix, StringComparison.Ordinal))
-                    continue;
-
-                try
-                {
-                    File.Delete(legacy);
-                }
-                catch { }
-            }
-
-            if (!Directory.Exists(sePath) || !Directory.EnumerateFiles(sePath, "*.sbc").Any())
-            {
-                if (Directory.Exists(_cacheDir))
-                {
-                    LogManager.Info("Space Engineers directory not found. Loading cached block data...");
-                    Blocks = await LoadFromCacheAsync().ConfigureAwait(false);
-
-                    if (Blocks.Count > 0)
-                    {
-                        LogManager.Info($"Loaded {Blocks.Count} blocks from cache.");
-                        return;
-                    }
-                }
-
-                LogManager.Warn($"CubeBlocks directory not found at {sePath} and no cache available.");
-                Blocks = new Dictionary<string, BlockData>();
+            if (Blocks.Count > 0)
                 return;
-            }
 
-            Blocks = await GetDataFromSeAsync().ConfigureAwait(false);
+            await _initGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (Blocks.Count > 0)
+                    return;
+
+                string sePath = SePath;
+
+                foreach (string legacy in Directory.Exists(_cacheDir) ? Directory.EnumerateFiles(_cacheDir, "*BlockData*.bin", SearchOption.TopDirectoryOnly) : [])
+                {
+                    if (legacy.EndsWith(CacheSuffix, StringComparison.Ordinal))
+                        continue;
+
+                    try
+                    {
+                        File.Delete(legacy);
+                    }
+                    catch { }
+                }
+
+                if (!Directory.Exists(sePath) || !Directory.EnumerateFiles(sePath, "*.sbc").Any())
+                {
+                    if (Directory.Exists(_cacheDir))
+                    {
+                        LogManager.Info("Space Engineers directory not found. Loading cached block data...");
+                        Blocks = await LoadFromCacheAsync().ConfigureAwait(false);
+
+                        if (Blocks.Count > 0)
+                        {
+                            LogManager.Info($"Loaded {Blocks.Count} blocks from cache.");
+                            return;
+                        }
+                    }
+
+                    LogManager.Warn($"CubeBlocks directory not found at {sePath} and no cache available.");
+                    Blocks = new Dictionary<string, BlockData>();
+                    return;
+                }
+
+                Blocks = await GetDataFromSeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                _initGate.Release();
+            }
         }
 
         private static async Task<IReadOnlyDictionary<string, BlockData>> LoadFromCacheAsync()
@@ -96,14 +113,16 @@ namespace SEUtilityTools.API.Helpers
             {
                 char c = span[i];
                 if (i > 0 && char.IsUpper(c))
-                {
                     buffer[bufIdx++] = ' ';
-                }
+                    
                 buffer[bufIdx++] = c;
             }
 
             return new string(buffer[..bufIdx]);
         }
+
+        private static double ParsePower(string? text)
+            => double.TryParse(text?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) && v > 0 ? v : 0;
 
         private static async Task<IReadOnlyDictionary<string, BlockData>> GetDataFromSeAsync()
         {
@@ -122,33 +141,33 @@ namespace SEUtilityTools.API.Helpers
             }
 
             Directory.CreateDirectory(_cacheDir);
+            Interlocked.Exchange(ref _missingIconCount, 0);
 
             await Parallel.ForEachAsync(Directory.EnumerateFiles(SePath, "*.sbc"), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, async (file, ct) => await ProcessFileAsync(file, iconLookup, data, ct).ConfigureAwait(false)).ConfigureAwait(false);
+
+            int missingIcons = Volatile.Read(ref _missingIconCount);
+            if (missingIcons > 0)
+                LogManager.Debug($"{missingIcons} block definition(s) had no matching converted icon.");
+
             return data;
         }
 
         private static async Task ProcessFileAsync(string file, ConcurrentDictionary<string, string> iconLookup, ConcurrentDictionary<string, BlockData> data, CancellationToken ct)
         {
-            string blockName = string.Empty;
             try
             {
-                await using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                using XmlReader reader = XmlReader.Create(fs, new XmlReaderSettings
-                {
-                    Async = true,
-                    IgnoreWhitespace = true,
-                    IgnoreComments = true
-                });
+                XDocument doc = await Task.Run(() => XDocument.Load(file, LoadOptions.None), ct).ConfigureAwait(false);
+                XName typeAttr = XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance");
 
-                while (await reader.ReadAsync().ConfigureAwait(false))
+                foreach (XElement def in doc.Descendants("Definition"))
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    if (reader.NodeType == XmlNodeType.Element && string.Equals(reader.LocalName, "Definition", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string kind = reader.GetAttribute("type", "http://www.w3.org/2001/XMLSchema-instance") ?? string.Empty;
-                        await ProcessDefinitionElementAsync(reader, kind, iconLookup, data, ct).ConfigureAwait(false);
-                    }
+                    if (!string.Equals(def.Parent?.Name.LocalName, "CubeBlocks", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string kind = def.Attribute(typeAttr)?.Value ?? string.Empty;
+                    ProcessDefinition(def, kind, iconLookup, data);
                 }
             }
             catch (OperationCanceledException)
@@ -157,90 +176,65 @@ namespace SEUtilityTools.API.Helpers
             }
             catch (Exception ex)
             {
-                LogManager.Error($"Error processing file {Path.GetFileName(file)} (block '{blockName}'): {ex.Message}");
+                LogManager.Error($"Error processing file {Path.GetFileName(file)}: {ex.Message}");
             }
         }
 
-        private static async Task ProcessDefinitionElementAsync(XmlReader reader, string kind, ConcurrentDictionary<string, string> iconLookup, ConcurrentDictionary<string, BlockData> data, CancellationToken ct)
+        private static void ProcessDefinition(XElement def, string kind, ConcurrentDictionary<string, string> iconLookup, ConcurrentDictionary<string, BlockData> data)
         {
-            string subtypeId = string.Empty;
-            string dlc = string.Empty;
-            string gridSize = string.Empty;
-            string icon = string.Empty;
-            int pcu = 0;
-            int sizeX = 0, sizeY = 0, sizeZ = 0;
-            double invX = 0, invY = 0, invZ = 0;
-            Dictionary<string, int> components = [];
-
-            using XmlReader defReader = reader.ReadSubtree();
-            while (await defReader.ReadAsync().ConfigureAwait(false))
-            {
-                ct.ThrowIfCancellationRequested();
-
-                if (defReader.NodeType == XmlNodeType.Element)
-                {
-                    switch (defReader.LocalName)
-                    {
-                        case "SubtypeId":
-                            subtypeId = await defReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
-                            break;
-
-                        case "DLC":
-                            dlc = await defReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
-                            break;
-
-                        case "CubeSize":
-                            gridSize = await defReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
-                            break;
-
-                        case "Icon":
-                            icon = await defReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
-                            break;
-
-                        case "PCU":
-                            if (int.TryParse(await defReader.ReadElementContentAsStringAsync().ConfigureAwait(false), out int pcuValue))
-                                pcu = pcuValue;
-                            break;
-
-                        case "Size":
-                            int.TryParse(defReader.GetAttribute("x"), out sizeX);
-                            int.TryParse(defReader.GetAttribute("y"), out sizeY);
-                            int.TryParse(defReader.GetAttribute("z"), out sizeZ);
-                            break;
-
-                        case "InventorySize":
-                            using (XmlReader invReader = defReader.ReadSubtree())
-                            {
-                                await invReader.ReadAsync().ConfigureAwait(false);
-                                while (await invReader.ReadAsync().ConfigureAwait(false))
-                                {
-                                    if (invReader.NodeType != XmlNodeType.Element || invReader.Depth == 0)
-                                        continue;
-
-                                    string? val = await invReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
-                                    _ = double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed);
-                                    switch (invReader.LocalName)
-                                    {
-                                        case "X": invX = parsed; break;
-                                        case "Y": invY = parsed; break;
-                                        case "Z": invZ = parsed; break;
-                                    }
-                                }
-                            }
-                            break;
-
-                        case "Component":
-                            string? subtype = defReader.GetAttribute("Subtype");
-                            string? countStr = defReader.GetAttribute("Count");
-                            if (subtype is not null && int.TryParse(countStr, out int count))
-                                components[subtype] = components.TryGetValue(subtype, out int existing) ? existing + count : count;
-                            break;
-                    }
-                }
-            }
-
+            string subtypeId = def.Element("Id")?.Element("SubtypeId")?.Value.Trim() ?? def.Element("SubtypeId")?.Value.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(subtypeId))
                 return;
+
+            string dlc = def.Element("DLC")?.Value.Trim() ?? string.Empty;
+            string gridSize = def.Element("CubeSize")?.Value.Trim() ?? string.Empty;
+            string icon = def.Element("Icon")?.Value.Trim() ?? string.Empty;
+            if (!int.TryParse(def.Element("PCU")?.Value.Trim(), out int pcu))
+            {
+                LogManager.Error($"Failed to get pcu element from {subtypeId}");
+                pcu = 0;
+            }
+
+            XElement? size = def.Element("Size");
+            if (!int.TryParse(size?.Attribute("x")?.Value, out int sizeX))
+            {
+                LogManager.Error($"Failed to get X size for {subtypeId}");
+                sizeX = 0;
+            }
+
+            if (!int.TryParse(size?.Attribute("y")?.Value, out int sizeY))
+            {
+                LogManager.Error($"Failed to get Y size for {subtypeId}");
+                sizeY = 0;
+            }
+
+            if (!int.TryParse(size?.Attribute("z")?.Value, out int sizeZ))
+            {
+                LogManager.Error($"Failed to get Z size for {subtypeId}");
+                sizeZ = 0;
+            }
+
+            XElement? inv = def.Element("InventorySize");
+            double invX = ParsePower(inv?.Element("X")?.Value);
+            double invY = ParsePower(inv?.Element("Y")?.Value);
+            double invZ = ParsePower(inv?.Element("Z")?.Value);
+
+            double requiredPower = ParsePower(def.Element("RequiredPowerInput")?.Value);
+            double operationalPower = ParsePower(def.Element("OperationalPowerConsumption")?.Value);
+            double maxOutput = ParsePower(def.Element("MaxPowerOutput")?.Value);
+            double maxStored = ParsePower(def.Element("MaxStoredPower")?.Value);
+            double thrusterMax = ParsePower(def.Element("MaxPowerConsumption")?.Value);
+            double thrusterMin = ParsePower(def.Element("MinPowerConsumption")?.Value);
+
+            Dictionary<string, int> components = [];
+            foreach (XElement comp in def.Descendants("Component"))
+            {
+                string? subtype = (string?)comp.Attribute("Subtype");
+                if (subtype is null || !int.TryParse((string?)comp.Attribute("Count"), out int count))
+                    continue;
+
+                components[subtype] = components.TryGetValue(subtype, out int existing) ? existing + count : count;
+            }
 
             string iconPath = string.Empty;
             if (!string.IsNullOrEmpty(icon))
@@ -253,9 +247,7 @@ namespace SEUtilityTools.API.Helpers
                     iconPath = found;
                 }
                 else
-                {
-                    LogManager.Debug($"Icon not found for block '{subtypeId}': '{icon}' (searched for '{iconName}')");
-                }
+                    Interlocked.Increment(ref _missingIconCount);
             }
 
             BlockData blockData = new()
@@ -273,14 +265,28 @@ namespace SEUtilityTools.API.Helpers
                 SizeZ = sizeZ,
                 InvSizeX = invX,
                 InvSizeY = invY,
-                InvSizeZ = invZ
+                InvSizeZ = invZ,
+                RequiredPowerInput = requiredPower,
+                OperationalPowerConsumption = operationalPower,
+                MaxPowerOutput = maxOutput,
+                MaxStoredPower = maxStored,
+                ThrusterMaxPowerConsumption = thrusterMax,
+                ThrusterMinPowerConsumption = thrusterMin
             };
 
             string key = $"{subtypeId}-{gridSize}";
             string cachePath = Path.Combine(_cacheDir, $"{key}{CacheSuffix}");
-            byte[] bytes = BinSerializer.Serialize(blockData);
 
-            await File.WriteAllBytesAsync(cachePath, bytes, ct).ConfigureAwait(false);
+            try
+            {
+                byte[] bytes = BinSerializer.Serialize(blockData);
+                File.WriteAllBytes(cachePath, bytes);
+            }
+            catch (Exception ex)
+            {
+                LogManager.Debug($"Block cache write skipped for '{key}': {ex.Message}");
+            }
+
             data[key] = blockData;
         }
     }

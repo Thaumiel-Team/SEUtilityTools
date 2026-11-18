@@ -14,14 +14,14 @@ using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
 using SEUtilityTools.API.NET;
 using SEUtilityTools.Pages;
-using Icons = Projektanker.Icons.Avalonia;
+using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools
 {
     public partial class MainWindow : Window
     {
         private Rectangle? _activeIndicator;
-        private Page? _activePage;
+        private API.Interface.Page? _activePage;
         private bool _sidebarVisible = true;
         private bool _isAnimating = false;
         private bool _isUpdating = false;
@@ -47,10 +47,12 @@ namespace SEUtilityTools
         {
             try
             {
-                if (VersionManager.Versions.Count == 0)
-                    await VersionManager.Init();
-
-                updateBtn.IsVisible = VersionManager.IsUpdateAvailable();
+                if (VersionRequest.Versions.Count == 0)
+                {
+                    VersionRequest request = new();
+                    await request.SendRequestAsync();
+                    updateBtn.IsVisible = VersionRequest.IsUpdateAvailable();
+                }                
             }
             catch (Exception ex)
             {
@@ -63,7 +65,7 @@ namespace SEUtilityTools
             if (_isUpdating)
                 return;
 
-            VersionInfo? latest = VersionManager.GetLatestVersion();
+            VersionInfo? latest = VersionRequest.GetLatestVersion();
             if (latest?.Version == null)
                 return;
 
@@ -205,7 +207,7 @@ namespace SEUtilityTools
             _groupAnimating.Remove(key);
         }
 
-        private void NavigateTo(Page page, Rectangle indicator)
+        private void NavigateTo(API.Interface.Page page, Rectangle indicator)
         {
             _activePage?.OnClosed();
             _activeIndicator?.IsVisible = false;
@@ -219,6 +221,8 @@ namespace SEUtilityTools
         private void HomeButtonClick(object? sender, RoutedEventArgs e) => OpenPage("Home");
         private void SettingsButtonClick(object? sender, RoutedEventArgs e) => OpenPage("Settings");
         private void BlueprintCalculatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("BlueprintCalculator");
+        private void BlueprintCompareButtonClick(object? sender, RoutedEventArgs e) => OpenPage("BlueprintCompare");
+        private void PowerCalculatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("PowerCalculator");
         private void ThrusterCalculatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("ThrusterCalculator");
         private void ServerQueryButtonClick(object? sender, RoutedEventArgs e) => OpenPage("ServerQuery");
         private void GPSTriangulatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("GPSTriangulator");
@@ -230,18 +234,31 @@ namespace SEUtilityTools
                 case "Home":
                     NavigateTo(new Home(OpenPage), HomeIndicator);
                     break;
+                    
                 case "BlueprintCalculator":
                     NavigateTo(new BlueprintCalculator(), BlueprintIndicator);
                     break;
+
+                case "BlueprintCompare":
+                    NavigateTo(new BlueprintCompare(), CompareIndicator);
+                    break;
+
+                case "PowerCalculator":
+                    NavigateTo(new PowerCalculator(), PowerIndicator);
+                    break;
+
                 case "ThrusterCalculator":
                     NavigateTo(new ThrusterCalculator(), ThrusterIndicator);
                     break;
+
                 case "ServerQuery":
                     NavigateTo(new ServerQuery(), ServerIndicator);
                     break;
+
                 case "GPSTriangulator":
                     NavigateTo(new GPSTriangulator(), GpsIndicator);
                     break;
+
                 case "Settings":
                     NavigateTo(new Settings(), SettingsIndicator);
                     break;

@@ -14,7 +14,6 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
 
     steps:
       - name: Checkout
@@ -25,23 +24,25 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Publish — Windows
-        run: dotnet publish SEUtilityTools.csproj -c WINDOWS -o publish/Windows
+      - name: Publish - Windows
+        run: dotnet publish SEUtilityTools.csproj -c WINDOWS-SELF -o publish/Windows --nologo
 
-      - name: Publish — Linux
-        run: dotnet publish SEUtilityTools.csproj -c LINUX -o publish/Linux
+      - name: Publish - Linux
+        run: dotnet publish SEUtilityTools.csproj -c LINUX-SELF -o publish/Linux --nologo
 
       - name: Upload Windows
         uses: actions/upload-artifact@v4
         with:
-          name: SEUtilityTools-Windows
-          path: publish/Windows/
+          name: SEUtilityTools-Windows-SC
+          path: publish/Windows/SEUtilityTools-Windows-SC.exe
+          if-no-files-found: error
 
       - name: Upload Linux
         uses: actions/upload-artifact@v4
         with:
-          name: SEUtilityTools-Linux
-          path: publish/Linux/
+          name: SEUtilityTools-Linux-SC
+          path: publish/Linux/SEUtilityTools-Linux-SC
+          if-no-files-found: error
 
       - name: Create draft release
         if: github.event_name == 'push'
@@ -49,18 +50,22 @@ jobs:
         with:
           draft: true
           tag_name: build-${{ github.run_number }}
-          name: "Build #${{ github.run_number }} — ${{ github.sha }}"
+          name: "Build #${{ github.run_number }} - ${{ github.sha }}"
           body: |
             Automated draft release from commit ${{ github.sha }}.
 
+            Both builds are **self-contained**: the .NET 10 runtime is bundled with the app, so no separate .NET installation is required.
+
             | File | Description |
             |---|---|
-            | `SEUtilityTools-Windows.exe` | Windows — requires .NET 10 runtime |
-            | `SEUtilityTools-Linux` | Linux — requires .NET 10 runtime |
+            | `SEUtilityTools-Windows-SC.exe` | Windows x64 - self-contained, no .NET runtime required |
+            | `SEUtilityTools-Linux-SC` | Linux x64 - self-contained, no .NET runtime required |
+
+            **Linux:** after downloading, make it executable with `chmod +x SEUtilityTools-Linux-SC`.
 
             **To publish:** edit this release, set a proper version tag, update the notes, and hit Publish.
           files: |
-            publish/Windows/SEUtilityTools-Windows.exe
-            publish/Linux/SEUtilityTools-Linux
+            publish/Windows/SEUtilityTools-Windows-SC.exe
+            publish/Linux/SEUtilityTools-Linux-SC
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

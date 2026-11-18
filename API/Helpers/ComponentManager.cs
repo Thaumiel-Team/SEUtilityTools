@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 using SEUtilityTools.API.Data;
 
@@ -39,6 +41,12 @@ namespace SEUtilityTools.API.Helpers
         public static string? LoadError { get; private set; }
         public static bool IsLoaded => MassByComponent.Count > 0;
 
+        private sealed record FileScanResult(Dictionary<string, double> Masses, Dictionary<string, ItemData> Items);
+
+        private static readonly byte[] ComponentsMarker = "<Components"u8.ToArray();
+        private static readonly byte[] PhysicalItemsMarker = "<PhysicalItems"u8.ToArray();
+        private static readonly byte[] AmmoMagazinesMarker = "<AmmoMagazines"u8.ToArray();
+
         public static void Reload()
         {
             string seDir = Program.Config.SpaceEngineersDirectory;
@@ -55,51 +63,32 @@ namespace SEUtilityTools.API.Helpers
                 return;
             }
 
+            string[] files = Directory.GetFiles(dataDir, "*.sbc", SearchOption.TopDirectoryOnly);
+            FileScanResult?[] results = new FileScanResult?[files.Length];
+
+            Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, i =>
+            {
+                results[i] = ScanFile(files[i]);
+            });
+
             Dictionary<string, double> masses = new(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, ItemData> items = new(StringComparer.OrdinalIgnoreCase);
             int filesScanned = 0;
 
-            foreach (string file in Directory.EnumerateFiles(dataDir, "*.sbc"))
+            foreach (FileScanResult? result in results)
             {
-                XDocument doc;
-                try
-                {
-                    doc = XDocument.Load(file);
-                }
-                catch (Exception ex)
-                {
-                    LogManager.Warn($"ComponentManager: skipping {Path.GetFileName(file)}: {ex.Message}");
+                if (result is null)
                     continue;
-                }
 
                 filesScanned++;
-                foreach (XElement components in doc.Root?.Elements("Components") ?? [])
+                foreach ((string subtype, double mass) in result.Masses)
                 {
-                    foreach (XElement def in components.Elements("Component"))
-                    {
-                        string? subtype = def.Element("Id")?.Element("SubtypeId")?.Value.Trim();
-                        if (string.IsNullOrWhiteSpace(subtype))
-                            continue;
-
-                        if (double.TryParse(def.Element("Mass")?.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double mass))
-                            masses[subtype] = mass;
-                    }
+                    masses[subtype] = mass;
                 }
 
-                foreach (XElement physicalItems in doc.Root?.Elements("PhysicalItems") ?? [])
+                foreach ((string key, ItemData item) in result.Items)
                 {
-                    foreach (XElement def in physicalItems.Elements("PhysicalItem"))
-                    {
-                        ParseItem(def, items, masses);
-                    }
-                }
-
-                foreach (XElement mags in doc.Root?.Elements("AmmoMagazines") ?? [])
-                {
-                    foreach (XElement def in mags.Elements("AmmoMagazine"))
-                    {
-                        ParseItem(def, items, masses);
-                    }
+                    items[key] = item;
                 }
             }
 
@@ -110,6 +99,143 @@ namespace SEUtilityTools.API.Helpers
                 LoadError = $"No component definitions found in:\n{dataDir}";
 
             LogManager.Info($"ComponentManager: loaded {MassByComponent.Count} masses and {Items.Count} physical items from {filesScanned} files in {dataDir}");
+        }
+
+        private static FileScanResult? ScanFile(string file)
+        {
+            Dictionary<string, double> masses = new(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, ItemData> items = new(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                if (!ContainsComponentMarkers(file))
+                    return new FileScanResult(masses, items);
+
+                using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+                using XmlReader reader = XmlReader.Create(fs, new XmlReaderSettings
+                {
+                    IgnoreComments = true,
+                    IgnoreWhitespace = true,
+                    DtdProcessing = DtdProcessing.Prohibit
+                });
+
+                while (reader.Read())
+                {
+                    if (reader.NodeType != XmlNodeType.Element || reader.Depth != 1 || reader.IsEmptyElement)
+                        continue;
+
+                    string name = reader.LocalName;
+                    if (name.Equals("Components", StringComparison.OrdinalIgnoreCase) || name.Equals("PhysicalItems", StringComparison.OrdinalIgnoreCase) || name.Equals("AmmoMagazines", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ScanContainer(reader, name, masses, items);
+                    }
+                    else
+                        SkipElement(reader);
+                }
+
+                return new FileScanResult(masses, items);
+            }
+            catch (Exception ex)
+            {
+                LogManager.Warn($"ComponentManager: skipping {Path.GetFileName(file)}: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static void ScanContainer(XmlReader outer, string container, Dictionary<string, double> masses, Dictionary<string, ItemData> items)
+        {
+            using XmlReader reader = outer.ReadSubtree();
+            bool hasNode = reader.Read();
+
+            while (hasNode)
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == 0)
+                    return;
+
+                if (reader.NodeType == XmlNodeType.Element && reader.Depth == 1)
+                {
+                    string name = reader.LocalName;
+                    bool matches =
+                        (container.Equals("Components", StringComparison.OrdinalIgnoreCase) && name.Equals("Component", StringComparison.OrdinalIgnoreCase)) ||
+                        (container.Equals("PhysicalItems", StringComparison.OrdinalIgnoreCase) && name.Equals("PhysicalItem", StringComparison.OrdinalIgnoreCase)) ||
+                        (container.Equals("AmmoMagazines", StringComparison.OrdinalIgnoreCase) && name.Equals("AmmoMagazine", StringComparison.OrdinalIgnoreCase));
+
+                    if (matches)
+                    {
+                        XElement def = XElement.Load(reader.ReadSubtree(), LoadOptions.None);
+                        ApplyItem(container, def, masses, items);
+                        hasNode = reader.ReadState != ReadState.EndOfFile;
+                        continue;
+                    }
+                }
+
+                hasNode = reader.Read();
+            }
+        }
+
+        private static void ApplyItem(string container, XElement def, Dictionary<string, double> masses, Dictionary<string, ItemData> items)
+        {
+            if (container.Equals("Components", StringComparison.OrdinalIgnoreCase))
+            {
+                string? subtype = def.Element("Id")?.Element("SubtypeId")?.Value.Trim();
+                if (string.IsNullOrWhiteSpace(subtype))
+                    return;
+
+                if (double.TryParse(def.Element("Mass")?.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double mass))
+                    masses[subtype] = mass;
+
+                return;
+            }
+
+            ParseItem(def, items, masses);
+        }
+
+        private static void SkipElement(XmlReader reader)
+        {
+            int depth = reader.Depth;
+            if (reader.IsEmptyElement)
+                return;
+
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
+                    return;
+            }
+        }
+
+        private static bool ContainsComponentMarkers(string file)
+        {
+            const int maxMarkerLength = 14;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+
+            try
+            {
+                using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+                int carry = 0;
+
+                while (true)
+                {
+                    int read = fs.Read(buffer, carry, buffer.Length - carry);
+                    if (read <= 0)
+                        return false;
+
+                    int total = carry + read;
+                    ReadOnlySpan<byte> span = buffer.AsSpan(0, total);
+
+                    if (carry == 0 && total >= 2 && ((buffer[0] == 0xFF && buffer[1] == 0xFE) || (buffer[0] == 0xFE && buffer[1] == 0xFF)))
+                        return true;
+
+                    if (span.IndexOf(ComponentsMarker) >= 0 || span.IndexOf(PhysicalItemsMarker) >= 0 || span.IndexOf(AmmoMagazinesMarker) >= 0)
+                        return true;
+
+                    carry = Math.Min(maxMarkerLength - 1, total);
+                    span[^carry..].CopyTo(buffer);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
 
         private static void ParseItem(XElement def, Dictionary<string, ItemData> items, Dictionary<string, double> masses)

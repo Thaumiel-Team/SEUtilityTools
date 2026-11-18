@@ -54,7 +54,7 @@ namespace SEUtilityTools.API.Data
                 if (sizeKnown && typeKnown)
                 {
                     string name = $"{size} {type} Thruster";
-                    return string.IsNullOrEmpty(VariantLabel) ? name : $"{name} — {VariantLabel}";
+                    return string.IsNullOrEmpty(VariantLabel) ? name : $"{name} - {VariantLabel}";
                 }
 
                 List<string> words = [];

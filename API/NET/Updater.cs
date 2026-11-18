@@ -56,6 +56,7 @@ namespace SEUtilityTools.API.NET
                 UseShellExecute = false
             });
 
+            CrashWatchdog.StopForShutdown();
             Environment.Exit(0);
         }
 
@@ -77,6 +78,7 @@ namespace SEUtilityTools.API.NET
                 UseShellExecute = true
             });
 
+            CrashWatchdog.StopForShutdown();
             Environment.Exit(0);
         }
 

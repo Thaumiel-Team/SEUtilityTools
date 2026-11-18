@@ -14,7 +14,7 @@ using SkiaSharp;
 
 namespace SEUtilityTools.Pages
 {
-    public class ThrusterCalculator : Page
+    public class ThrusterCalculator : API.Interface.Page
     {
         public class CalculatorData : PageData
         {
@@ -416,12 +416,13 @@ namespace SEUtilityTools.Pages
             };
 
             _cargoModeBox = StyledComboBox();
-            _cargoModeBox.ItemsSource = new List<string> { "No cargo — hull mass only", "Use cargo stored in the blueprint", "Enter cargo mass manually", "Simulate full cargo holds" };
+            _cargoModeBox.ItemsSource = new List<string> { "No cargo - hull mass only", "Use cargo stored in the blueprint", "Enter cargo mass manually", "Simulate full cargo holds" };
             _cargoModeBox.SelectedIndex = Data.CargoMode is >= 0 and <= 3 ? Data.CargoMode : 0;
             _cargoModeBox.SelectionChanged += (_, _) =>
             {
                 if (_updating)
                     return;
+
                 UpdateCargoVisibility();
                 RecomputeTotal();
                 UpdateAll();
@@ -467,7 +468,7 @@ namespace SEUtilityTools.Pages
             UpdateCargoVisibility();
 
             StackPanel content = new() { Spacing = 0 };
-            content.Children.Add(FieldBlock("Blueprint — completes mass and thrusters automatically", blueprintEditor, "Optional. Alternatively, enter the mass manually."));
+            content.Children.Add(FieldBlock("Blueprint - completes mass and thrusters automatically", blueprintEditor, "Optional. Alternatively, enter the mass manually."));
             content.Children.Add(_blueprintInfo);
             content.Children.Add(new Border { Height = 6 });
             content.Children.Add(FieldBlock("Vessel mass (kg), including cargo", _massBox, "In Space Engineers: pilot the vessel and open the Info tab to view its mass."));
@@ -655,7 +656,7 @@ namespace SEUtilityTools.Pages
 
             _thrusterSearchBox = new TextBox
             {
-                Watermark = "Search thrusters",
+                PlaceholderText = "Search thrusters",
                 Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.Parse("#333333")),
@@ -806,7 +807,7 @@ namespace SEUtilityTools.Pages
             TextBox tb = new()
             {
                 Text = text,
-                Watermark = watermark,
+                PlaceholderText = watermark,
                 Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.Parse("#333333")),
@@ -1238,7 +1239,7 @@ namespace SEUtilityTools.Pages
             {
                 2 => $"Hull mass {FormatMass(_hullKg)} + cargo mass {FormatMass(cargo)} = {FormatMass(_hullKg + cargo)} total",
                 3 => SelectedCargoItem() is { } item ? $"Hull mass {FormatMass(_hullKg)} + full holds of {item.SubtypeId} ({FormatMass(cargo)}) = {FormatMass(_hullKg + cargo)} total" : "Select an item to simulate full cargo holds.",
-                _ => $"Hull mass {FormatMass(_hullKg)} only — no cargo added."
+                _ => $"Hull mass {FormatMass(_hullKg)} only - no cargo added."
             };
         }
 
@@ -1258,7 +1259,7 @@ namespace SEUtilityTools.Pages
                 mass = ComponentManager.IsLoaded ? ComponentManager.BlueprintMass(bp, out unknown) : double.NaN;
 
             string massText = double.IsNaN(mass) ? "mass unknown" : $"empty mass approximately {FormatMass(mass)}";
-            string thrustText = _bpThrusters > 0 ? $" · {_bpUpThrusters} of {_bpThrusters} thrusters oriented upward" + (_bpCountsFilled ? " — values entered below" : "") : " · no thrusters detected";
+            string thrustText = _bpThrusters > 0 ? $" · {_bpUpThrusters} of {_bpThrusters} thrusters oriented upward" + (_bpCountsFilled ? " - values entered below" : "") : " · no thrusters detected";
             string holdsText = _containerM3 > 0 ? $" · cargo capacity {_containerM3:N0} m³" : string.Empty;
             _blueprintInfo.Text = $"{bp.BlockCount:N0} blocks · {massText}{holdsText}{thrustText}";
         }
@@ -1295,10 +1296,18 @@ namespace SEUtilityTools.Pages
             UpdateCargoInfo();
         }
 
+        private static IReadOnlyList<ThrusterSpec>? _groupsSource;
+        private static List<ThrusterGroup>? _groupsCache;
+
         private static List<ThrusterGroup> BuildGroups()
         {
+            IReadOnlyList<ThrusterSpec> source = ThrusterManager.Thrusters;
+            List<ThrusterGroup>? cached = _groupsCache;
+            if (cached is not null && ReferenceEquals(_groupsSource, source))
+                return cached;
+
             Dictionary<string, List<ThrusterSpec>> byKey = [];
-            foreach (ThrusterSpec spec in ThrusterManager.Thrusters)
+            foreach (ThrusterSpec spec in source)
             {
                 string key = $"{spec.CubeSize}|{spec.ThrusterType}|{spec.ForceMagnitude.ToString(CultureInfo.InvariantCulture)}";
                 if (!byKey.TryGetValue(key, out List<ThrusterSpec>? list))
@@ -1307,7 +1316,7 @@ namespace SEUtilityTools.Pages
                 list.Add(spec);
             }
 
-            return byKey
+            List<ThrusterGroup> groups = byKey
                 .Select(kvp =>
                 {
                     ThrusterSpec rep = kvp.Value
@@ -1320,6 +1329,10 @@ namespace SEUtilityTools.Pages
                 .ThenBy(g => g.ThrusterType, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(g => g.Force)
                 .ToList();
+
+            _groupsSource = source;
+            _groupsCache = groups;
+            return groups;
         }
 
         private readonly Dictionary<string, TextBox> _countBoxes = [];
@@ -1408,7 +1421,7 @@ namespace SEUtilityTools.Pages
                     lastType = group.ThrusterType;
                     _thrusterRows.Children.Add(new TextBlock
                     {
-                        Text = $"{lastType} — {ThrusterHint(lastType)}",
+                        Text = $"{lastType} - {ThrusterHint(lastType)}",
                         Foreground = new SolidColorBrush(Color.Parse("#909090")),
                         FontSize = 12,
                         FontWeight = FontWeight.SemiBold,
@@ -1738,9 +1751,9 @@ namespace SEUtilityTools.Pages
                     totalThrust += effectiveEach * count;
                     totalPower += group.Representative.MaxPowerConsumption * count;
 
-                    string liftEach = gravityMs2 > 0 ? FormatMass(effectiveEach / gravityMs2) : "—";
+                    string liftEach = gravityMs2 > 0 ? FormatMass(effectiveEach / gravityMs2) : "-";
                     if (_rowDetailBoxes.TryGetValue(key, out TextBlock? detail))
-                        detail.Text = count == 0 ? $"Effectiveness at current altitude: {eff * 100:F0}% — {FormatForce(effectiveEach)} each; supports {liftEach}" : $"{count} × {FormatForce(effectiveEach)} = {FormatForce(effectiveEach * count)} total";
+                        detail.Text = count == 0 ? $"Effectiveness at current altitude: {eff * 100:F0}% - {FormatForce(effectiveEach)} each; supports {liftEach}" : $"{count} × {FormatForce(effectiveEach)} = {FormatForce(effectiveEach * count)} total";
 
                     if (_rowTotalBoxes.TryGetValue(key, out TextBlock? total))
                     {
@@ -1785,7 +1798,7 @@ namespace SEUtilityTools.Pages
             }
             else
             {
-                SetHero(false, $"Hover not possible — {FormatForce(weight - totalThrust)} of additional thrust required", $"Thrust-to-weight ratio {twr:F2} · mass exceeds hover capability by {FormatMass(mass - maxHoverMass)} · Add thrusters or reduce cargo", twr, "✕");
+                SetHero(false, $"Hover not possible - {FormatForce(weight - totalThrust)} of additional thrust required", $"Thrust-to-weight ratio {twr:F2} · mass exceeds hover capability by {FormatMass(mass - maxHoverMass)} · Add thrusters or reduce cargo", twr, "✕");
             }
 
             Data.ShipMassKg = _massBox?.Text ?? Data.ShipMassKg;
@@ -2087,23 +2100,30 @@ namespace SEUtilityTools.Pages
                         IsAntialias = true,
                         Style = SKPaintStyle.Stroke
                     };
-                    using SKPath path = new();
+
+                    using SKPathBuilder pathBuilder = new();
                     for (int i = 0; i <= n; i++)
                     {
                         float x = X(xMax * i / n);
                         float y = Y(double.IsNaN(values[i]) ? 0 : values[i]);
                         if (i == 0)
                         {
-                            path.MoveTo(x, y);
+                            pathBuilder.MoveTo(x, y);
                         }
                         else
-                            path.LineTo(x, y);
+                            pathBuilder.LineTo(x, y);
                     }
 
+                    using SKPath path = pathBuilder.Detach();
                     canvas.DrawPath(path, linePaint);
                 }
 
-                using SKPaint legendPaint = new() { Color = new SKColor(0xa0, 0xa0, 0xa0), IsAntialias = true };
+                using SKPaint legendPaint = new()
+                {
+                    Color = new SKColor(0xa0, 0xa0, 0xa0),
+                    IsAntialias = true
+                };
+                
                 float lx = left + 8;
                 float ly = top + 14;
                 foreach ((string colorHex, string label, _) in series)

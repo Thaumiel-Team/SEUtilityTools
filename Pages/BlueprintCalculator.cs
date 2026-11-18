@@ -11,11 +11,11 @@ using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Extensions;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
-using Icons = Projektanker.Icons.Avalonia;
+using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
-    public class BlueprintCalculator : Page
+    public class BlueprintCalculator : API.Interface.Page
     {
         public override string PageName => nameof(BlueprintCalculator);
         public override string Description => "Blueprint Calculator page";
@@ -72,6 +72,9 @@ namespace SEUtilityTools.Pages
             _loadCts = cts;
             CancellationToken ct = cts.Token;
 
+            if (BlockManager.Blocks.Count == 0)
+                await BlockManager.Init().ConfigureAwait(false);
+
             string bpPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpaceEngineers", "Blueprints", "local");
             int total = await Task.Run(() => Directory.Exists(bpPath) ? Directory.GetDirectories(bpPath).Length : 1, ct).ConfigureAwait(false);
 
@@ -100,6 +103,7 @@ namespace SEUtilityTools.Pages
                 {
                     if (ct.IsCancellationRequested)
                         return;
+                        
                     RefreshBlueprintList();
                     if (_selectedBlueprint is null)
                         ShowPlaceholder();

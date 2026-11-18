@@ -14,6 +14,7 @@ namespace SEUtilityTools.API.Helpers
     public static class BlueprintManager
     {
         private static string _path = string.Empty;
+
         // 0 = idle, 1 = loading
         private static int _loading;
 
@@ -181,7 +182,7 @@ namespace SEUtilityTools.API.Helpers
             string? pendingSubtype = null;
             string pendingForward = "Forward";
             string pendingUp = "Up";
-            List<InventoryItemData> pendingItems = [];
+            List<InventoryItemData>? pendingItems = null;
             double pendingVolume = 0;
 
             while (await reader.ReadAsync().ConfigureAwait(false))
@@ -208,7 +209,7 @@ namespace SEUtilityTools.API.Helpers
                         pendingSubtype = null;
                         pendingForward = "Forward";
                         pendingUp = "Up";
-                        pendingItems = [];
+                        pendingItems = null;
                         pendingVolume = 0;
                     }
                     else if (inCubeBlock && reader.Depth == cubeBlockDepth + 1)
@@ -248,8 +249,7 @@ namespace SEUtilityTools.API.Helpers
                 else if (reader.NodeType == XmlNodeType.EndElement)
                 {
                     string name = reader.LocalName;
-                    if ((string.Equals(name, "MyObjectBuilder_CubeBlock", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "CubeBlock", StringComparison.OrdinalIgnoreCase))
-                        && inCubeBlock && reader.Depth == cubeBlockDepth)
+                    if ((string.Equals(name, "MyObjectBuilder_CubeBlock", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "CubeBlock", StringComparison.OrdinalIgnoreCase)) && inCubeBlock && reader.Depth == cubeBlockDepth)
                     {
                         inCubeBlock = false;
 
@@ -264,10 +264,10 @@ namespace SEUtilityTools.API.Helpers
                                 placedBlocks.Add(new PlacedBlock
                                 {
                                     Block = blockData,
-                                    Forward = string.IsNullOrWhiteSpace(pendingForward) ? "Forward" : pendingForward,
-                                    Up = string.IsNullOrWhiteSpace(pendingUp) ? "Up" : pendingUp,
+                                    Forward = NormalizeDirection(pendingForward, "Forward"),
+                                    Up = NormalizeDirection(pendingUp, "Up"),
                                     GridIndex = gridIndex,
-                                    InventoryItems = pendingItems,
+                                    InventoryItems = pendingItems is { Count: > 0 } ? pendingItems : Array.Empty<InventoryItemData>(),
                                     InventoryVolumeM3 = pendingVolume
                                 });
                             }
@@ -277,18 +277,16 @@ namespace SEUtilityTools.API.Helpers
             }
         }
 
-        private static async Task<(List<InventoryItemData> Items, double VolumeM3)> ParseInventorySubtreeAsync(XmlReader outer, CancellationToken token)
+        private static async Task<(List<InventoryItemData>? Items, double VolumeM3)> ParseInventorySubtreeAsync(XmlReader outer, CancellationToken token)
         {
             const string xsiNs = "http://www.w3.org/2001/XMLSchema-instance";
-            List<InventoryItemData> items = [];
+            List<InventoryItemData>? items = null;
             double volume = 0;
 
             bool inComponentData = false;
             bool isInventory = false;
             int inventoryDepth = -1;
             double pendingAmount = 0;
-            string? pendingKind = null;
-
             using XmlReader reader = outer.ReadSubtree();
             await reader.ReadAsync().ConfigureAwait(false);
 
@@ -304,6 +302,7 @@ namespace SEUtilityTools.API.Helpers
                         isInventory = false;
                         inventoryDepth = -1;
                     }
+
                     continue;
                 }
 
@@ -320,8 +319,7 @@ namespace SEUtilityTools.API.Helpers
                 }
                 else if (inComponentData && !isInventory && reader.Depth == 2 && string.Equals(name, "TypeId", StringComparison.OrdinalIgnoreCase))
                 {
-                    isInventory = string.Equals(await reader.ReadElementContentAsStringAsync().ConfigureAwait(false),
-                        "MyInventoryBase", StringComparison.Ordinal);
+                    isInventory = string.Equals(await reader.ReadElementContentAsStringAsync().ConfigureAwait(false), "MyInventoryBase", StringComparison.Ordinal);
                 }
                 else if (inComponentData && isInventory && inventoryDepth < 0 && reader.Depth == 2 && string.Equals(name, "Component", StringComparison.OrdinalIgnoreCase))
                 {
@@ -341,20 +339,19 @@ namespace SEUtilityTools.API.Helpers
                     else if (string.Equals(name, "PhysicalContent", StringComparison.OrdinalIgnoreCase))
                     {
                         string? rawKind = reader.GetAttribute("type", xsiNs);
-                        pendingKind = rawKind?.StartsWith("MyObjectBuilder_", StringComparison.Ordinal) == true ? rawKind["MyObjectBuilder_".Length..] : rawKind;
-
+                        string? pendingKind = rawKind?.StartsWith("MyObjectBuilder_", StringComparison.Ordinal) == true ? rawKind["MyObjectBuilder_".Length..] : rawKind;
                         if (!reader.IsEmptyElement)
                         {
                             using XmlReader contentReader = reader.ReadSubtree();
                             await contentReader.ReadAsync().ConfigureAwait(false);
                             while (await contentReader.ReadAsync().ConfigureAwait(false))
                             {
-                                if (contentReader.NodeType == XmlNodeType.Element &&
-                                    string.Equals(contentReader.LocalName, "SubtypeName", StringComparison.OrdinalIgnoreCase))
+                                if (contentReader.NodeType == XmlNodeType.Element && string.Equals(contentReader.LocalName, "SubtypeName", StringComparison.OrdinalIgnoreCase))
                                 {
                                     string subtype = await contentReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
                                     if (!string.IsNullOrWhiteSpace(pendingKind) && !string.IsNullOrWhiteSpace(subtype))
-                                        items.Add(new InventoryItemData { Kind = pendingKind, SubtypeId = subtype, Amount = pendingAmount });
+                                        (items ??= []).Add(new InventoryItemData { Kind = pendingKind, SubtypeId = subtype, Amount = pendingAmount });
+                                        
                                     break;
                                 }
                             }
@@ -373,6 +370,32 @@ namespace SEUtilityTools.API.Helpers
         {
             using FileStream fs = new(imgPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: false);
             return Bitmap.DecodeToHeight(fs, ThumbnailMaxSize, BitmapInterpolationMode.HighQuality);
+        }
+
+        private static string NormalizeDirection(string? value, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return fallback;
+
+            if (value.Equals("Forward", StringComparison.OrdinalIgnoreCase))
+                return "Forward";
+
+            if (value.Equals("Backward", StringComparison.OrdinalIgnoreCase))
+                return "Backward";
+
+            if (value.Equals("Up", StringComparison.OrdinalIgnoreCase))
+                return "Up";
+
+            if (value.Equals("Down", StringComparison.OrdinalIgnoreCase))
+                return "Down";
+
+            if (value.Equals("Left", StringComparison.OrdinalIgnoreCase))
+                return "Left";
+
+            if (value.Equals("Right", StringComparison.OrdinalIgnoreCase))
+                return "Right";
+
+            return value;
         }
 
         public static void Clear()

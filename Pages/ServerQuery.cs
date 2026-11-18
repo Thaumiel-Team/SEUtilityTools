@@ -8,11 +8,11 @@ using Avalonia.Media;
 using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
-using Icons = Projektanker.Icons.Avalonia;
+using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
-    public class ServerQuery : Page
+    public class ServerQuery : API.Interface.Page
     {
         public class QueryData : PageData
         {
@@ -104,7 +104,7 @@ namespace SEUtilityTools.Pages
         {
             TextBox ipBox = new()
             {
-                Watermark = "IP:Port  �  e.g. 64.20.60.18:27017",
+                PlaceholderText = "IP:Port  �  e.g. 64.20.60.18:27017",
                 Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.Parse("#333333")),

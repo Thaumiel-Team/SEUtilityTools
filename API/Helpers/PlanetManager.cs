@@ -4,7 +4,8 @@ using System.Xml.Linq;
 using SEUtilityTools.API.Data;
 
 namespace SEUtilityTools.API.Helpers
-{    public static partial class PlanetManager
+{   
+    public static partial class PlanetManager
     {
         private static readonly SemaphoreSlim _reloadGate = new(1, 1);
         
@@ -171,9 +172,7 @@ namespace SEUtilityTools.API.Helpers
                 }
             }
             else
-            {
                 LogManager.Warn($"PlanetManager: default world save not found: {sbsPath}");
-            }
 
             if (covered.Count < planets.Count)
                 ApplyVoxelDiameterFallback(seDir, planets, covered);

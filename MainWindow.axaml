@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ic="using:Projektanker.Icons.Avalonia"
+        xmlns:ic="using:Optris.Icons.Avalonia"
         xmlns:controls="clr-namespace:SEUtilityTools.API.Helpers"
         x:Class="SEUtilityTools.MainWindow"
         Title="SE Utility Tools"
@@ -99,6 +99,56 @@
                                          FontSize="18"
                                          Foreground="#a0a0a0"/>
                                 <TextBlock Text="Blueprint Calculator"
+                                           Foreground="#c0c0c0"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Blueprint Compare -->
+                    <Grid>
+                        <Rectangle x:Name="CompareIndicator"
+                                   Width="3"
+                                   HorizontalAlignment="Left"
+                                   Fill="White"
+                                   IsVisible="False"
+                                   RadiusX="2"
+                                   RadiusY="2"/>
+                        <Button x:Name="BlueprintCompareButton"
+                                Classes="navItem"
+                                Margin="6,0,0,0"
+                                Click="BlueprintCompareButtonClick">
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <ic:Icon Value="fa-solid fa-code-compare"
+                                         FontSize="18"
+                                         Foreground="#a0a0a0"/>
+                                <TextBlock Text="Blueprint Compare"
+                                           Foreground="#c0c0c0"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Power Calculator -->
+                    <Grid>
+                        <Rectangle x:Name="PowerIndicator"
+                                   Width="3"
+                                   HorizontalAlignment="Left"
+                                   Fill="White"
+                                   IsVisible="False"
+                                   RadiusX="2"
+                                   RadiusY="2"/>
+                        <Button x:Name="PowerCalculatorButton"
+                                Classes="navItem"
+                                Margin="6,0,0,0"
+                                Click="PowerCalculatorButtonClick">
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <ic:Icon Value="fa-solid fa-bolt"
+                                         FontSize="18"
+                                         Foreground="#a0a0a0"/>
+                                <TextBlock Text="Power Calculator"
                                            Foreground="#c0c0c0"
                                            FontSize="14"
                                            VerticalAlignment="Center"/>

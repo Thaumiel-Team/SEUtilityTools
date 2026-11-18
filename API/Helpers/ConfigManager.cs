@@ -5,7 +5,7 @@ namespace SEUtilityTools.API.Helpers
 {
     public static class ConfigManager
     {
-        public static string ConfigPath = Path.Combine(AppContext.BaseDirectory, "config.yml");
+        private static readonly string ConfigPath = Path.Combine(AppContext.BaseDirectory, "config.yml");
         
         private static readonly Lock _configLock = new();
 

@@ -9,7 +9,7 @@ namespace SEUtilityTools.API.Data
         public string Up { get; set; } = "Up";
         public int GridIndex { get; set; }
 
-        public List<InventoryItemData> InventoryItems { get; set; } = [];
+        public IReadOnlyList<InventoryItemData> InventoryItems { get; set; } = [];
         
         public double InventoryVolumeM3 { get; set; }
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 using SEUtilityTools.API.Data;
 
@@ -6,6 +7,7 @@ namespace SEUtilityTools.API.Helpers
 {
     public static class ThrusterManager
     {
+        private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
         private static readonly SemaphoreSlim _reloadGate = new(1, 1);
 
         public static async Task ReloadAsync(CancellationToken ct = default)
@@ -27,6 +29,7 @@ namespace SEUtilityTools.API.Helpers
             get => _thrusters;
             private set => _thrusters = value;
         }
+
         public static string? LoadedDirectory { get; private set; }
         public static string? LoadError { get; private set; }
         public static bool IsLoaded => Thrusters.Count > 0;
@@ -50,31 +53,21 @@ namespace SEUtilityTools.API.Helpers
             List<ThrusterSpec> specs = [];
             int filesScanned = 0;
 
-            foreach (string file in Directory.EnumerateFiles(cubeBlocksDir, "*.sbc"))
+            string[] files = Directory.GetFiles(cubeBlocksDir, "*.sbc", SearchOption.TopDirectoryOnly);
+            List<ThrusterSpec>?[] results = new List<ThrusterSpec>?[files.Length];
+
+            Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, i =>
             {
-                try
-                {
-                    XDocument doc = XDocument.Load(file);
-                    filesScanned++;
+                results[i] = ScanFile(files[i]);
+            });
 
-                    foreach (XElement cubeBlocks in doc.Root?.Elements("CubeBlocks") ?? [])
-                    {
-                        foreach (XElement def in cubeBlocks.Elements("Definition"))
-                        {
-                            string? kind = def.Attribute(XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance"))?.Value;
-                            if (kind is null || !kind.Contains("Thrust", StringComparison.OrdinalIgnoreCase))
-                                continue;
+            foreach (List<ThrusterSpec>? fileSpecs in results)
+            {
+                if (fileSpecs is null)
+                    continue;
 
-                            ThrusterSpec? spec = TryParseThruster(def, file);
-                            if (spec is not null)
-                                specs.Add(spec);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LogManager.Warn($"ThrusterManager: skipping {Path.GetFileName(file)}: {ex.Message}");
-                }
+                filesScanned++;
+                specs.AddRange(fileSpecs);
             }
 
             Thrusters = specs
@@ -88,6 +81,86 @@ namespace SEUtilityTools.API.Helpers
                 LoadError = $"No thruster definitions found in:\n{cubeBlocksDir}";
 
             LogManager.Info($"ThrusterManager: loaded {Thrusters.Count} thrusters from {filesScanned} files in {cubeBlocksDir}");
+        }
+
+        private static List<ThrusterSpec>? ScanFile(string file)
+        {
+            try
+            {
+                List<ThrusterSpec> specs = [];
+
+                using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+                using XmlReader reader = XmlReader.Create(fs, new XmlReaderSettings
+                {
+                    IgnoreComments = true,
+                    IgnoreWhitespace = true,
+                    DtdProcessing = DtdProcessing.Prohibit
+                });
+
+                while (reader.Read())
+                {
+                    if (reader.NodeType != XmlNodeType.Element || reader.Depth != 1 || reader.IsEmptyElement)
+                        continue;
+
+                    if (reader.LocalName.Equals("CubeBlocks", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ScanCubeBlocks(reader, file, specs);
+                    }
+                    else
+                        SkipElement(reader);
+                }
+
+                return specs;
+            }
+            catch (Exception ex)
+            {
+                LogManager.Warn($"ThrusterManager: skipping {Path.GetFileName(file)}: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static void ScanCubeBlocks(XmlReader outer, string file, List<ThrusterSpec> specs)
+        {
+            using XmlReader reader = outer.ReadSubtree();
+            bool hasNode = reader.Read();
+
+            while (hasNode)
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == 0)
+                    return;
+
+                if (reader.NodeType == XmlNodeType.Element && reader.Depth == 1 && reader.LocalName.Equals("Definition", StringComparison.OrdinalIgnoreCase))
+                {
+                    string? kind = reader.GetAttribute("type", XsiNamespace);
+                    if (kind is not null && kind.Contains("Thrust", StringComparison.OrdinalIgnoreCase))
+                    {
+                        XElement def = XElement.Load(reader.ReadSubtree(), LoadOptions.None);
+                        ThrusterSpec? spec = TryParseThruster(def, file);
+                        if (spec is not null)
+                            specs.Add(spec);
+
+                        hasNode = reader.ReadState != ReadState.EndOfFile;
+                        continue;
+                    }
+
+                    SkipElement(reader);
+                }
+
+                hasNode = reader.Read();
+            }
+        }
+
+        private static void SkipElement(XmlReader reader)
+        {
+            int depth = reader.Depth;
+            if (reader.IsEmptyElement)
+                return;
+
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
+                    return;
+            }
         }
 
         private static ThrusterSpec? TryParseThruster(XElement def, string sourceFile)

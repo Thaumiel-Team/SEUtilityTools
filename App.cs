@@ -1,7 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Projektanker.Icons.Avalonia;
-using Projektanker.Icons.Avalonia.FontAwesome;
+using Optris.Icons.Avalonia;
+using Optris.Icons.Avalonia.FontAwesome;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.NET;
 
@@ -26,7 +26,8 @@ namespace SEUtilityTools
         {
             try
             {
-                await Task.WhenAll(BlockManager.Init(), VersionManager.Init()).ConfigureAwait(false);
+                VersionRequest request = new();
+                await Task.WhenAll(BlockManager.Init(), request.SendAsync()).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

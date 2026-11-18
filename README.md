@@ -33,7 +33,7 @@ A desktop utility application for **Space Engineers** players. Browse blueprint 
 | Layer | Technology |
 |-------|-----------|
 | UI Framework | Avalonia UI |
-| Icons | Projektanker.Icons.Avalonia (FontAwesome) |
+| Icons | Optris.Icons.Avalonia (FontAwesome) |
 | Dialogs | MsBox.Avalonia |
 | Server Query | Okolni.Source.Query |
 | Serialization | YAML |
@@ -43,7 +43,11 @@ A desktop utility application for **Space Engineers** players. Browse blueprint 
 
 ## Prerequisites
 
-- **.NET 10.0** (or later)
+The release builds are **self-contained** and bundle the .NET runtime, so end users do **not** need to install .NET.
+
+To build from source, you need:
+
+- **.NET 10.0 SDK** (or later)
 - **Space Engineers** installed (for blueprint and block data features)
 - Windows, or Linux
 
@@ -60,3 +64,9 @@ On first launch, navigate to **Settings** and set:
 | `Convert Icons on Start` | Automatically convert DDS icons to PNG for better display |
 
 Configuration is persisted to disk and reloaded automatically on startup.
+
+---
+
+## Troubleshooting
+
+If the app crashes, a small watchdog process catches the exit, writes a report to `logs/crashes`, and offers to upload it. Watchdog activity is recorded in `logs/watchdog.log`. Attach the generated crash report to a GitHub issue if you need help diagnosing the problem.

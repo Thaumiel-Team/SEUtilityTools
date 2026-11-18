@@ -1,11 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using MsBox.Avalonia;
-using MsBox.Avalonia.Base;
-using MsBox.Avalonia.Enums;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Yaml;
-using System.Net;
 using System.Runtime.InteropServices;
 using ImageConverter = SEUtilityTools.API.Helpers.ImageConverter;
 
@@ -27,17 +23,36 @@ static class Program
     [STAThread]
     public static async Task Main(string[] args)
     {
+        if (CrashWatchdog.IsWatchdogArgs(args))
+        {
+            Environment.ExitCode = await CrashWatchdog.RunWatchdogAsync(args).ConfigureAwait(false);
+            return;
+        }
+
         AppDomain.CurrentDomain.UnhandledException += (_, ev) =>
         {
-            if (ev.ExceptionObject is Exception ex)
-                HandleCrashAsync(ex).GetAwaiter().GetResult();
+            Exception ex = ev.ExceptionObject as Exception ?? new Exception("Unknown unhandled exception.");
+
+            CrashWatchdog.HandleFatalException(ex, "AppDomain.UnhandledException");
         };
 
         TaskScheduler.UnobservedTaskException += (_, ev) =>
         {
-            HandleCrashAsync(ev.Exception).GetAwaiter().GetResult();
+            LogManager.Error($"Unobserved task exception: {ev.Exception}");
             ev.SetObserved();
         };
+
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            CrashWatchdog.MarkCleanShutdown();
+            try { LogManager.SaveLogs(); } catch { }
+        };
+
+        CrashWatchdog.StartForCurrentProcess();
+        LogManager.InitSessionLog();
+
+        if (CrashWatchdog.WatchdogProcessId > 0)
+            LogManager.Info($"Crash watchdog started (pid {CrashWatchdog.WatchdogProcessId}).");
 
         YamlConfig.Init();
         ConfigManager.Init();
@@ -63,79 +78,10 @@ static class Program
         appBuilder.StartWithClassicDesktopLifetime(args);
 
         ApplicationStart?.Invoke();
+        CrashWatchdog.MarkCleanShutdown();
         LogManager.SaveLogs();
     }
 
     private static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace();
-
-    private static async Task HandleCrashAsync(Exception ex)
-    {
-        try
-        {
-            LogManager.Critical($"Application crashed: {ex}");
-            LogManager.SaveLogs();
-
-            bool result = await ShowCrashDialogAsync(ex);
-
-            if (result)
-            {
-                (HttpStatusCode status, string? size) = await LogManager.SendReportAsync();
-                await ShowMessageAsync($"Log report upload {(status == HttpStatusCode.OK ? "succeeded" : "failed")} ({size})", "Upload Result");
-            }
-            else
-            {
-                await ShowMessageAsync("Logs were saved locally and were not uploaded.", "Logs Saved");
-            }
-        }
-        catch { /* ignore crash-handler failures */ }
-        finally
-        {
-            Environment.Exit(1);
-        }
-    }
-
-    private static async Task<bool> ShowCrashDialogAsync(Exception ex)
-    {
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } win })
-        {
-            return await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
-            {
-                IMsBox<ButtonResult> box = MessageBoxManager.GetMessageBoxStandard(
-                    "Crash Detected",
-                    $"SEUtilityTools has encountered a crash.\n\n{ex.Message}\n\nDo you want to upload the logs to help improve the tool?",
-                    ButtonEnum.YesNo,
-                    Icon.Error
-                );
-
-                ButtonResult result = await box.ShowWindowDialogAsync(win);
-                return result == ButtonResult.Yes;
-            });
-        }
-
-        Console.Error.WriteLine($"Crash: {ex.Message}\nUpload logs? (y/n)");
-        return Console.ReadLine()?.Trim().ToLower() == "y";
-    }
-
-    public static async Task ShowMessageAsync(string message, string title)
-    {
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } win })
-        {
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
-            {
-                IMsBox<ButtonResult> box = MessageBoxManager.GetMessageBoxStandard(
-                    title,
-                    message,
-                    ButtonEnum.Ok,
-                    Icon.Info
-                );
-
-                await box.ShowWindowDialogAsync(win);
-            });
-
-            return;
-        }
-
-        Console.WriteLine($"[{title}] {message}");
-    }
 }

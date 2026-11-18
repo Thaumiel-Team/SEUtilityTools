@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using BCnEncoder.Decoder;
 using BCnEncoder.Shared.ImageFiles;
@@ -11,6 +12,7 @@ namespace SEUtilityTools.API.Helpers
         private static readonly ConcurrentDictionary<string, string> _convertedImagePaths = new(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, Lazy<Task<bool>>> _pendingConversions = new(StringComparer.OrdinalIgnoreCase);
         private static readonly ThreadLocal<BcDecoder> _decoder = new(() => new BcDecoder(), trackAllValues: true);
+        private static readonly SemaphoreSlim _conversionGate = new(Math.Max(1, Environment.ProcessorCount));
 
         public static IReadOnlyDictionary<string, string> ConvertedImagePaths => _convertedImagePaths;
 
@@ -27,7 +29,7 @@ namespace SEUtilityTools.API.Helpers
                 string fileName = Path.GetFileNameWithoutExtension(ddsFilePath);
                 string outputPath = Path.Combine(outputDir, $"{fileName}.png");
 
-                if (File.Exists(outputPath))
+                if (IsUpToDate(ddsFilePath, outputPath))
                 {
                     _convertedImagePaths[fileName] = outputPath;
                     return true;
@@ -35,13 +37,15 @@ namespace SEUtilityTools.API.Helpers
 
                 Lazy<Task<bool>> lazyTask = _pendingConversions.GetOrAdd(ddsFilePath, _ => new Lazy<Task<bool>>(() => ConvertCoreAsync(fileName, ddsFilePath, outputDir, ct)));
 
-                bool success = await lazyTask.Value.ConfigureAwait(false);
-                if (!success)
+                try
                 {
-                    _pendingConversions.TryRemove(ddsFilePath, out _);
+                    return await lazyTask.Value.ConfigureAwait(false);
                 }
-
-                return success;
+                finally
+                {
+                    if (_pendingConversions.TryGetValue(ddsFilePath, out Lazy<Task<bool>>? current) && ReferenceEquals(current, lazyTask))
+                        _pendingConversions.TryRemove(ddsFilePath, out _);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -59,7 +63,7 @@ namespace SEUtilityTools.API.Helpers
             Directory.CreateDirectory(outputDir);
             string outputPath = Path.Combine(outputDir, $"{fileName}.png");
 
-            if (File.Exists(outputPath))
+            if (IsUpToDate(ddsFilePath, outputPath))
             {
                 _convertedImagePaths[fileName] = outputPath;
                 return true;
@@ -67,25 +71,33 @@ namespace SEUtilityTools.API.Helpers
 
             ct.ThrowIfCancellationRequested();
 
-            await Task.Run(() =>
+            await _conversionGate.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                using FileStream ddsStream = new(ddsFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: false);
-                DdsFile ddsFile = DdsFile.Load(ddsStream);
-                BCnEncoder.Shared.ColorRgba32[] pixels = _decoder.Value!.Decode(ddsFile);
+                await Task.Run(() =>
+                {
+                    using FileStream ddsStream = new(ddsFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: false);
+                    DdsFile ddsFile = DdsFile.Load(ddsStream);
+                    BCnEncoder.Shared.ColorRgba32[] pixels = _decoder.Value!.Decode(ddsFile);
 
-                int width = (int)ddsFile.header.dwWidth;
-                int height = (int)ddsFile.header.dwHeight;
+                    int width = (int)ddsFile.header.dwWidth;
+                    int height = (int)ddsFile.header.dwHeight;
 
-                ReadOnlySpan<byte> pixelBytes = MemoryMarshal.AsBytes(pixels.AsSpan());
+                    ReadOnlySpan<byte> pixelBytes = MemoryMarshal.AsBytes(pixels.AsSpan());
 
-                SKImageInfo info = new(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+                    SKImageInfo info = new(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
 
-                using SKImage skImage = SKImage.FromPixelCopy(info, pixelBytes) ?? throw new InvalidOperationException("Failed to create SKImage from decoded pixels.");
-                using SKData encoded = skImage.Encode(SKEncodedImageFormat.Png, 100) ?? throw new InvalidOperationException("Failed to encode image to PNG.");
+                    using SKImage skImage = SKImage.FromPixelCopy(info, pixelBytes) ?? throw new InvalidOperationException("Failed to create SKImage from decoded pixels.");
+                    using SKData encoded = skImage.Encode(SKEncodedImageFormat.Png, 100) ?? throw new InvalidOperationException("Failed to encode image to PNG.");
 
-                using FileStream outStream = new(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: false);
-                encoded.SaveTo(outStream);
-            }, ct).ConfigureAwait(false);
+                    using FileStream outStream = new(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: false);
+                    encoded.SaveTo(outStream);
+                }, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _conversionGate.Release();
+            }
 
             _convertedImagePaths[fileName] = outputPath;
             LogManager.Info($"Successfully converted '{fileName}' from DDS to PNG");
@@ -103,7 +115,10 @@ namespace SEUtilityTools.API.Helpers
                 }
 
                 SearchOption searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
-                string[] ddsFiles = Directory.GetFiles(directoryPath, searchPattern, searchOption);
+                string[] ddsFiles = Directory.EnumerateFiles(directoryPath, "*", searchOption)
+                    .Where(f => FileSystemName.MatchesSimpleExpression(searchPattern, Path.GetFileName(f), ignoreCase: true))
+                    .ToArray();
+
                 LogManager.Info($"Found {ddsFiles.Length} DDS files in '{directoryPath}'");
 
                 if (ddsFiles.Length == 0)
@@ -116,12 +131,12 @@ namespace SEUtilityTools.API.Helpers
                 string[] toConvert = ddsFiles.Where(f =>
                 {
                     string name = Path.GetFileNameWithoutExtension(f);
-                    return !File.Exists(Path.Combine(outputDir, $"{name}.png"));
+                    return !IsUpToDate(f, Path.Combine(outputDir, $"{name}.png"));
                 }).ToArray();
 
                 if (toConvert.Length == 0)
                 {
-                    LogManager.Info($"Skipping conversion: all {ddsFiles.Length} PNG(s) already exist in '{outputDir}'.");
+                    LogManager.Info($"Skipping conversion: all {ddsFiles.Length} PNG(s) are up to date in '{outputDir}'.");
                     await IndexExistingPngsAsync(outputDir, ct).ConfigureAwait(false);
                     return 0;
                 }
@@ -153,6 +168,21 @@ namespace SEUtilityTools.API.Helpers
             {
                 LogManager.Error($"Failed to convert directory '{directoryPath}': {ex.Message}");
                 return 0;
+            }
+        }
+
+        private static bool IsUpToDate(string ddsFilePath, string outputPath)
+        {
+            if (!File.Exists(outputPath))
+                return false;
+
+            try
+            {
+                return File.GetLastWriteTimeUtc(outputPath) >= File.GetLastWriteTimeUtc(ddsFilePath);
+            }
+            catch
+            {
+                return false;
             }
         }
 

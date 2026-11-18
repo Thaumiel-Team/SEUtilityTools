@@ -8,11 +8,11 @@ using Avalonia.Media;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
 using SEUtilityTools.API.Struct;
-using Icons = Projektanker.Icons.Avalonia;
+using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
-    public class GPSTriangulator : Page
+    public class GPSTriangulator : API.Interface.Page
     {
         public class TriangulatorData : PageData
         {
@@ -99,7 +99,7 @@ namespace SEUtilityTools.Pages
         {
             TextBox gpsInput = new()
             {
-                Watermark = "GPS:Name:X:Y:Z  —  e.g. GPS:Base:12345:67890:-12345",
+                PlaceholderText = "GPS:Name:X:Y:Z - e.g. GPS:Base:12345:67890:-12345",
                 Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.Parse("#333333")),
@@ -159,10 +159,7 @@ namespace SEUtilityTools.Pages
             if (input.StartsWith("GPS:", StringComparison.OrdinalIgnoreCase))
             {
                 string[] parts = input.Split(':');
-                if (parts.Length >= 5 &&
-                    float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) &&
-                    float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) &&
-                    float.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out float z))
+                if (parts.Length >= 5 && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) && float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) && float.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out float z))
                 {
                     gps = new GPS(parts[1], x, y, z);
                     return true;
@@ -170,10 +167,7 @@ namespace SEUtilityTools.Pages
             }
 
             string[] tokens = input.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length >= 3 &&
-                float.TryParse(tokens[^3], NumberStyles.Float, CultureInfo.InvariantCulture, out float sx) &&
-                float.TryParse(tokens[^2], NumberStyles.Float, CultureInfo.InvariantCulture, out float sy) &&
-                float.TryParse(tokens[^1], NumberStyles.Float, CultureInfo.InvariantCulture, out float sz))
+            if (tokens.Length >= 3 && float.TryParse(tokens[^3], NumberStyles.Float, CultureInfo.InvariantCulture, out float sx) && float.TryParse(tokens[^2], NumberStyles.Float, CultureInfo.InvariantCulture, out float sy) && float.TryParse(tokens[^1], NumberStyles.Float, CultureInfo.InvariantCulture, out float sz))
             {
                 string name = tokens.Length > 3 ? string.Join(" ", tokens[..^3]) : "Unknown";
                 gps = new GPS(name, sx, sy, sz);
@@ -395,7 +389,7 @@ namespace SEUtilityTools.Pages
 
             TextBox resultBox = new()
             {
-                Watermark = "Press compute to generate...",
+                PlaceholderText = "Press compute to generate...",
                 Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.Parse("#333333")),

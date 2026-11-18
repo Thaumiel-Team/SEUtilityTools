@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using System.Text;
+using SEUtilityTools.API.NET;
 
 namespace SEUtilityTools.API.Helpers
 {
@@ -37,8 +37,68 @@ namespace SEUtilityTools.API.Helpers
         private const int MaxLogCount = 5000;
         private static readonly ConcurrentQueue<Log> _logs = new();
         private static readonly Lock _consoleLock = new();
-        private static readonly HttpClient _httpClient = new();
         private static readonly string LogDirectory = "logs";
+
+        private static readonly Lock _fileLock = new();
+        private static string? _sessionLogPath;
+        private static StreamWriter? _sessionWriter;
+
+        public static void InitSessionLog()
+        {
+            try
+            {
+                string dir = Path.Combine(AppContext.BaseDirectory, LogDirectory);
+                Directory.CreateDirectory(dir);
+                _sessionLogPath = Path.Combine(dir, $"session_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}_{Environment.ProcessId}.txt");
+
+                lock (_fileLock)
+                {
+                    _sessionWriter?.Dispose();
+                    FileStream stream = new(_sessionLogPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+                    _sessionWriter = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+                    {
+                        AutoFlush = true
+                    };
+
+                    _sessionWriter.WriteLine($"=== Session {DateTime.Now:yyyy-MM-dd HH:mm:ss} (pid {Environment.ProcessId}) ===");
+                }
+            }
+            catch
+            {
+                _sessionLogPath = null;
+                lock (_fileLock)
+                {
+                    try
+                    {
+                        _sessionWriter?.Dispose();
+                    }
+                    catch { }
+                    
+                    _sessionWriter = null;
+                }
+            }
+        }
+
+        public static string? CurrentSessionLogPath => _sessionLogPath;
+
+        public static string? FindLatestSessionLog(string? baseDir = null)
+        {
+            try
+            {
+                string dir = Path.Combine(baseDir ?? AppContext.BaseDirectory, LogDirectory);
+                if (!Directory.Exists(dir))
+                    return null;
+
+                string? newest = Directory.EnumerateFiles(dir, "session_*.txt")
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .FirstOrDefault();
+
+                return newest ?? Directory.EnumerateFiles(dir, "log_*.txt")
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .FirstOrDefault();
+            }
+            catch { return null; }
+        }
 
         public static IReadOnlyList<Log> Logs => _logs.ToArray();
 
@@ -46,6 +106,22 @@ namespace SEUtilityTools.API.Helpers
         {
             _logs.Enqueue(log);
             while (_logs.Count > MaxLogCount && _logs.TryDequeue(out _)) { }
+            AppendSessionFile(log.ToString());
+        }
+
+        private static void AppendSessionFile(string line)
+        {
+            if (_sessionLogPath is null)
+                return;
+
+            try
+            {
+                lock (_fileLock)
+                {
+                    _sessionWriter?.WriteLine(line);
+                }
+            }
+            catch { }
         }
 
         public static void Info(string message)
@@ -92,40 +168,6 @@ namespace SEUtilityTools.API.Helpers
             }
         }
 
-        internal static async Task<(HttpStatusCode statusCode, string responseBody)> ShareLogsAsync(string data, Exception? ex = null, CancellationToken ct = default)
-        {
-            try
-            {
-                Dictionary<string, string> crashData = new()
-                {
-                    ["version"] = Program.Version.ToString(3),
-                    ["timestamp"] = DateTime.UtcNow.ToString("o"),
-                    ["exception_type"] = ex?.GetType().FullName ?? "Unknown",
-                    ["exception_message"] = ex?.Message ?? "No exception provided",
-                    ["stack_trace"] = ex?.StackTrace ?? "",
-                    ["inner_exception"] = ex?.InnerException?.ToString() ?? "",
-                    ["context"] = data,
-                    ["os_version"] = Environment.OSVersion.ToString(),
-                    ["clr_version"] = Environment.Version.ToString(),
-                    ["is_64bit"] = Environment.Is64BitOperatingSystem.ToString(),
-                    ["uptime_seconds"] = ((int)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds).ToString(),
-                    ["memory_usage_mb"] = (Process.GetCurrentProcess().WorkingSet64 / 1024 / 1024).ToString(),
-                    ["thread_count"] = Process.GetCurrentProcess().Threads.Count.ToString(),
-                };
-
-                string queryString = string.Join("&", crashData.Select(kvp => $"{Uri.EscapeDataString(kvp.Key)}={Uri.EscapeDataString(kvp.Value)}"));
-                string url = $"https://selogs.thaumiel-servers.workers.dev/error?{queryString}";
-
-                using StringContent content = new(data, Encoding.UTF8, "text/plain");
-                using HttpResponseMessage response = await _httpClient.PutAsync(url, content, ct).ConfigureAwait(false);
-
-                string responseString = response.Content is not null ? await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false) : string.Empty;
-                return (response.StatusCode, responseString);
-            }
-            catch (HttpRequestException) { throw; }
-            catch (TaskCanceledException) { throw; }
-        }
-
         public static async Task<(HttpStatusCode statusCode, string readableSize)> SendReportAsync(CancellationToken ct = default)
         {
             if (_logs.IsEmpty)
@@ -148,28 +190,44 @@ namespace SEUtilityTools.API.Helpers
 
             try
             {
-                (HttpStatusCode statusCode, string _) = await ShareLogsAsync(formattedContent, ct: ct).ConfigureAwait(false);
-                return (statusCode, readableSize);
-            }
-            catch (HttpRequestException ex)
-            {
-                Error($"HTTP error during log upload: {ex.Message}");
-                return (HttpStatusCode.ServiceUnavailable, readableSize)!;
-            }
-            catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
-            {
-                Error("Log upload timed out");
-                return (HttpStatusCode.RequestTimeout, readableSize)!;
+                NetworkResponse response = await new ErrorRequest(formattedContent).SendAsync(ct).ConfigureAwait(false);
+
+                if (response.Exception is OperationCanceledException)
+                {
+                    Error("Log upload timed out or was canceled");
+                    return (HttpStatusCode.RequestTimeout, readableSize);
+                }
+
+                if (response.Exception is HttpRequestException httpException)
+                {
+                    Error($"HTTP error during log upload: {httpException.Message}");
+                    return (HttpStatusCode.ServiceUnavailable, readableSize);
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    Error($"Log upload failed: {response.Error ?? "Unknown error"}");
+                    return (response.StatusCode ?? HttpStatusCode.ServiceUnavailable, readableSize);
+                }
+
+                return (response.StatusCode.GetValueOrDefault(HttpStatusCode.OK), readableSize);
             }
             catch (Exception ex)
             {
                 Error($"Unexpected error during log upload: {ex.Message}");
-                return (HttpStatusCode.InternalServerError, readableSize)!;
+                return (HttpStatusCode.InternalServerError, readableSize);
             }
         }
 
         public static void SaveLogs()
         {
+            try
+            {
+                lock (_fileLock)
+                    _sessionWriter?.Flush();
+            }
+            catch { }
+
             Log[] snapshot = _logs.ToArray();
 
             try

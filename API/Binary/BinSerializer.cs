@@ -152,6 +152,7 @@ namespace SEUtilityTools.API.Binary
         {
             if (!File.Exists(path))
                 throw new FileNotFoundException($"Bin file not found: {path}", path);
+
             byte[] bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
             return Deserialize<T>(bytes);
         }
@@ -229,8 +230,10 @@ namespace SEUtilityTools.API.Binary
         {
             if (declared == typeof(object))
                 return true;
+                
             if (declared.IsInterface || declared.IsAbstract)
                 return true;
+
             return declared != actual;
         }
 

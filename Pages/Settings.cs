@@ -6,11 +6,11 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
-using Icons = Projektanker.Icons.Avalonia;
+using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
 {
-    public class Settings : Page
+    public class Settings : API.Interface.Page
     {
         public override string PageName => nameof(Settings);
         public override string Description => "Settings page";

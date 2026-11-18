@@ -4,7 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Projektanker.Icons.Avalonia;
+using Optris.Icons.Avalonia;
 using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Enum;
 
@@ -70,7 +70,7 @@ public class NotificationHost : ContentControl
         AnimateOpacity(card, 1, 0, 200, () => _notificationContainer.Children.Remove(card));
     }
 
-    private void AnimateOpacity(Control control, double from, double to, int durationMs, Action? onComplete = null)
+    private static void AnimateOpacity(Control control, double from, double to, int durationMs, Action? onComplete = null)
     {
         control.Opacity = from;
         DateTime startTime = DateTime.UtcNow;
@@ -212,7 +212,7 @@ public class NotificationHost : ContentControl
         return card;
     }
 
-    private Button CreateActionButton(NotificationAction action, Notification parent)
+    private static Button CreateActionButton(NotificationAction action, Notification parent)
     {
         string btnColor = action.Severity switch
         {

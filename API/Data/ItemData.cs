@@ -8,6 +8,6 @@ namespace SEUtilityTools.API.Data
         public double VolumeLiters { get; set; }
         
         public string Key => $"{Kind}/{SubtypeId}";
-        public string Display => $"{SubtypeId} ({Kind}) — {MassKg} kg / {VolumeLiters} L";
+        public string Display => $"{SubtypeId} ({Kind}) - {MassKg} kg / {VolumeLiters} L";
     }
 }

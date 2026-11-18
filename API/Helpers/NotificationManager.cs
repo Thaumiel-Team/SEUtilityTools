@@ -55,7 +55,8 @@ public static class NotificationManager
                 Severity = NotificationSeverity.Error,
                 OnClick = onNo,
                 DismissOnClick = true
-            });
+            }
+        );
     }
 
     public static async Task<bool> ShowConfirmBlocking(string message, string title, string yesText = "Yes", string noText = "No")
@@ -76,7 +77,8 @@ public static class NotificationManager
                 Severity = NotificationSeverity.Error,
                 OnClick = () => tcs.TrySetResult(false),
                 DismissOnClick = true
-            });
+            }
+        );
 
         return await tcs.Task;
     }
@@ -97,7 +99,8 @@ public static class NotificationManager
                 Severity = NotificationSeverity.Error,
                 OnClickAsync = onNo,
                 DismissOnClick = true
-            });
+            }
+        );
     }
 
     private static void PostNotification(Notification notification)
@@ -108,9 +111,7 @@ public static class NotificationManager
             NotificationAdded?.Invoke(notification);
 
             if (!notification.IsInteractive)
-            {
                 DispatcherTimer.RunOnce(() => Dismiss(notification), notification.Duration);
-            }
         });
     }
 
@@ -130,7 +131,9 @@ public static class NotificationManager
             List<Notification> toRemove = ActiveNotifications.ToList();
             ActiveNotifications.Clear();
             foreach (Notification? n in toRemove)
+            {
                 NotificationRemoved?.Invoke(n);
+            }
         });
     }
 }
