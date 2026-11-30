@@ -121,7 +121,7 @@ namespace SEUtilityTools.API.Helpers
                         string thumbPath = Path.Combine(folder, "thumb.png");
                         string? imgPath = File.Exists(thumbPath) ? thumbPath : File.Exists(fallbackIcon) ? fallbackIcon : null;
 
-                        if (imgPath is not null)
+                        if (!string.IsNullOrEmpty(imgPath))
                         {
                             try
                             {
@@ -415,8 +415,8 @@ namespace SEUtilityTools.API.Helpers
             Blueprints.Clear();
         }
 
-        private static Task<ButtonResult> ShowMessageAsync(string title, string message, ButtonEnum buttons, Icon icon)
-            => Dispatcher.UIThread.InvokeAsync(() => MessageBoxManager.GetMessageBoxStandard(title, message, buttons, icon).ShowAsync());
+        private static Task<ButtonResult> ShowMessageAsync(string title, string message, ButtonEnum buttons, Icon icon) =>
+            Dispatcher.UIThread.InvokeAsync(() => MessageBoxManager.GetMessageBoxStandard(title, message, buttons, icon).ShowAsync());
 
         private static WriteableBitmap CreateEmptyBitmap()
         {

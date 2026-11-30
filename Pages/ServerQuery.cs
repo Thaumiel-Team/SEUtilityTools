@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using SEUtilityTools.API.Binary;
 using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
@@ -14,9 +15,31 @@ namespace SEUtilityTools.Pages
 {
     public class ServerQuery : API.Interface.Page
     {
-        public class QueryData : PageData
+        public class QueryData : PageData, IBinSerializable<QueryData>, ILegacyBinSerializable<QueryData>
         {
             public List<ServerDataDto> Data { get; set; } = [];
+
+            public override void Write(ref BinWriter writer)
+            {
+                writer.WriteInt32(Data.Count);
+                foreach (ServerDataDto server in Data)
+                    server.Write(ref writer);
+            }
+
+            public static QueryData Read(ref BinReader reader)
+            {
+                int count = reader.ReadCount();
+                List<ServerDataDto> data = new(count);
+                for (int i = 0; i < count; i++)
+                    data.Add(ServerDataDto.Read(ref reader));
+
+                return new QueryData { Data = data };
+            }
+
+            public static QueryData ReadLegacy(Dictionary<string, object?> members) => new()
+            {
+                Data = LegacyValues.GetList(members, "Data", ServerDataDto.ReadLegacy),
+            };
         }
 
         public QueryData Data { get; set; } = new();
@@ -104,7 +127,7 @@ namespace SEUtilityTools.Pages
         {
             TextBox ipBox = new()
             {
-                PlaceholderText = "IP:Port  �  e.g. 64.20.60.18:27017",
+                PlaceholderText = "IP:Port - e.g. 64.20.60.18:27017",
                 Background = new SolidColorBrush(Color.Parse("#1a1a1a")),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.Parse("#333333")),
@@ -139,7 +162,7 @@ namespace SEUtilityTools.Pages
                     return;
 
                 queryBtn.IsEnabled = false;
-                queryBtn.Content = "Querying�";
+                queryBtn.Content = "Querying...";
 
                 ServerData? result = await ServerManager.QueryServerAsync(host, port);
 

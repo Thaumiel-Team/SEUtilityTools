@@ -52,7 +52,7 @@ namespace SEUtilityTools
                     VersionRequest request = new();
                     await request.SendRequestAsync();
                     updateBtn.IsVisible = VersionRequest.IsUpdateAvailable();
-                }                
+                }
             }
             catch (Exception ex)
             {
@@ -226,6 +226,7 @@ namespace SEUtilityTools
         private void ThrusterCalculatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("ThrusterCalculator");
         private void ServerQueryButtonClick(object? sender, RoutedEventArgs e) => OpenPage("ServerQuery");
         private void GPSTriangulatorButtonClick(object? sender, RoutedEventArgs e) => OpenPage("GPSTriangulator");
+        private void WikiButtonClick(object? sender, RoutedEventArgs e) => OpenPage("Wiki");
 
         private void OpenPage(string pageName)
         {
@@ -262,6 +263,13 @@ namespace SEUtilityTools
                 case "Settings":
                     NavigateTo(new Settings(), SettingsIndicator);
                     break;
+
+                case "Wiki":
+                    NavigateTo(new Wiki(), WikiIndicator);
+                    break;
+
+                default:
+                    throw new Exception($"No page with name '{pageName}' was found.");
             }
         }
     }

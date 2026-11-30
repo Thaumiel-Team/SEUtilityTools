@@ -6,8 +6,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using SEUtilityTools.API.Binary;
 using SEUtilityTools.API.Data;
-using SEUtilityTools.API.Enum;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
 using SkiaSharp;
@@ -16,7 +16,7 @@ namespace SEUtilityTools.Pages
 {
     public class ThrusterCalculator : API.Interface.Page
     {
-        public class CalculatorData : PageData
+        public class CalculatorData : PageData, IBinSerializable<CalculatorData>, ILegacyBinSerializable<CalculatorData>
         {
             public string ShipMassKg { get; set; } = "100000";
             public string SelectedPlanet { get; set; } = string.Empty;
@@ -28,6 +28,67 @@ namespace SEUtilityTools.Pages
             public string CargoManualKg { get; set; } = string.Empty;
             public string CargoItem { get; set; } = string.Empty;
             public Dictionary<string, string> ThrusterCounts { get; set; } = [];
+
+            public override void Write(ref BinWriter writer)
+            {
+                writer.WriteString(ShipMassKg);
+                writer.WriteString(SelectedPlanet);
+                writer.WriteString(AltitudeMeters);
+                writer.WriteString(DiameterMeters);
+                writer.WriteString(FalloffPower);
+                writer.WriteString(SelectedBlueprint);
+                writer.WriteInt32(CargoMode);
+                writer.WriteString(CargoManualKg);
+                writer.WriteString(CargoItem);
+
+                writer.WriteInt32(ThrusterCounts.Count);
+                foreach ((string key, string value) in ThrusterCounts)
+                {
+                    writer.WriteString(key);
+                    writer.WriteString(value);
+                }
+            }
+
+            public static CalculatorData Read(ref BinReader reader)
+            {
+                string shipMassKg = reader.ReadString();
+                string selectedPlanet = reader.ReadString();
+                string altitudeMeters = reader.ReadString();
+                string diameterMeters = reader.ReadString();
+                string falloffPower = reader.ReadString();
+                string selectedBlueprint = reader.ReadString();
+                int cargoMode = reader.ReadInt32();
+                string cargoManualKg = reader.ReadString();
+                string cargoItem = reader.ReadString();
+
+                return new CalculatorData
+                {
+                    ShipMassKg = shipMassKg,
+                    SelectedPlanet = selectedPlanet,
+                    AltitudeMeters = altitudeMeters,
+                    DiameterMeters = diameterMeters,
+                    FalloffPower = falloffPower,
+                    SelectedBlueprint = selectedBlueprint,
+                    CargoMode = cargoMode,
+                    CargoManualKg = cargoManualKg,
+                    CargoItem = cargoItem,
+                    ThrusterCounts = BinCollections.ReadStringDictionary(ref reader),
+                };
+            }
+
+            public static CalculatorData ReadLegacy(Dictionary<string, object?> members) => new()
+            {
+                ShipMassKg = LegacyValues.GetString(members, "ShipMassKg", "100000"),
+                SelectedPlanet = LegacyValues.GetString(members, "SelectedPlanet"),
+                AltitudeMeters = LegacyValues.GetString(members, "AltitudeMeters", "0"),
+                DiameterMeters = LegacyValues.GetString(members, "DiameterMeters"),
+                FalloffPower = LegacyValues.GetString(members, "FalloffPower"),
+                SelectedBlueprint = LegacyValues.GetString(members, "SelectedBlueprint"),
+                CargoMode = LegacyValues.GetInt32(members, "CargoMode"),
+                CargoManualKg = LegacyValues.GetString(members, "CargoManualKg"),
+                CargoItem = LegacyValues.GetString(members, "CargoItem"),
+                ThrusterCounts = LegacyValues.GetStringDictionary(members, "ThrusterCounts"),
+            };
         }
 
         public CalculatorData Data { get; set; } = new();
@@ -109,7 +170,7 @@ namespace SEUtilityTools.Pages
             });
             headerPanel.Children.Add(new TextBlock
             {
-                Text = "1 · Select the vessel    2 · Select the environment    3 · Enter the downward thrusters",
+                Text = "1. Select the vessel    2. Select the environment    3. Enter the downward thrusters",
                 Foreground = new SolidColorBrush(Color.Parse("#707070")),
                 FontSize = 13,
                 Margin = new Thickness(0, 4, 0, 0),
@@ -491,7 +552,7 @@ namespace SEUtilityTools.Pages
                     }
                 }
             });
-            return SectionCard("1 · Vessel", "Specify the vessel mass.", content);
+            return SectionCard("1. Vessel", "Specify the vessel mass.", content);
         }
 
         private void UpdateCargoVisibility()
@@ -617,7 +678,7 @@ namespace SEUtilityTools.Pages
                 }
             });
             content.Children.Add(advanced);
-            return SectionCard("2 · Environment", "Atmospheric and gravity conditions at the flight location.", content);
+            return SectionCard("2. Environment", "Atmospheric and gravity conditions at the flight location.", content);
         }
 
         private Border BuildThrustersSection()
@@ -723,7 +784,7 @@ namespace SEUtilityTools.Pages
             content.Children.Add(actions);
             content.Children.Add(new Border { Height = 8 });
             content.Children.Add(_thrusterRows);
-            return SectionCard("3 · Thrusters", "Enter the number of thrusters oriented downward (producing upward lift). Fill copies the upward-oriented thrusters from the blueprint.", content);
+            return SectionCard("3. Thrusters", "Enter the number of thrusters oriented downward (producing upward lift). Fill copies the upward-oriented thrusters from the blueprint.", content);
         }
 
         private Border BuildGraphsSection()
@@ -1259,9 +1320,9 @@ namespace SEUtilityTools.Pages
                 mass = ComponentManager.IsLoaded ? ComponentManager.BlueprintMass(bp, out unknown) : double.NaN;
 
             string massText = double.IsNaN(mass) ? "mass unknown" : $"empty mass approximately {FormatMass(mass)}";
-            string thrustText = _bpThrusters > 0 ? $" · {_bpUpThrusters} of {_bpThrusters} thrusters oriented upward" + (_bpCountsFilled ? " - values entered below" : "") : " · no thrusters detected";
-            string holdsText = _containerM3 > 0 ? $" · cargo capacity {_containerM3:N0} m³" : string.Empty;
-            _blueprintInfo.Text = $"{bp.BlockCount:N0} blocks · {massText}{holdsText}{thrustText}";
+            string thrustText = _bpThrusters > 0 ? $" - {_bpUpThrusters} of {_bpThrusters} thrusters oriented upward" + (_bpCountsFilled ? " - values entered below" : "") : " - no thrusters detected";
+            string holdsText = _containerM3 > 0 ? $" - cargo capacity {_containerM3:N0} m³" : string.Empty;
+            _blueprintInfo.Text = $"{bp.BlockCount:N0} blocks - {massText}{holdsText}{thrustText}";
         }
 
         private void RefreshBlueprintBasis()
@@ -1323,6 +1384,7 @@ namespace SEUtilityTools.Pages
                         .OrderBy(s => s.VariantLabel.Length)
                         .ThenBy(s => s.SubtypeId, StringComparer.OrdinalIgnoreCase)
                         .First();
+
                     return new ThrusterGroup(kvp.Key, rep.CubeSize, rep.ThrusterType, rep.ForceMagnitude, rep, kvp.Value.Count);
                 })
                 .OrderBy(g => g.CubeSize, StringComparer.OrdinalIgnoreCase)
@@ -1386,7 +1448,7 @@ namespace SEUtilityTools.Pages
 
             int totalCounted = groups.Sum(g => ParseCount(Data.ThrusterCounts.TryGetValue(g.Key, out string? s) ? s : "0"));
             int typesCounted = groups.Count(g => ParseCount(Data.ThrusterCounts.TryGetValue(g.Key, out string? s) ? s : "0") > 0);
-            _thrusterSummary?.Text = groups.Count == 0 ? string.Empty : $"{totalCounted:N0} downward thrusters · {typesCounted} types";
+            _thrusterSummary?.Text = groups.Count == 0 ? string.Empty : $"{totalCounted:N0} downward thrusters - {typesCounted} types";
 
             if (groups.Count == 0)
             {
@@ -1398,6 +1460,7 @@ namespace SEUtilityTools.Pages
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(4, 12)
                 });
+                
                 return;
             }
 
@@ -1410,6 +1473,7 @@ namespace SEUtilityTools.Pages
                     FontSize = 13,
                     Margin = new Thickness(4, 12)
                 });
+
                 return;
             }
 
@@ -1488,7 +1552,7 @@ namespace SEUtilityTools.Pages
 
             TextBlock metaTb = new()
             {
-                Text = $"{FormatForce(group.Force)} rated output each{(group.Variants > 1 ? $" · {group.Variants} variants" : string.Empty)}",
+                Text = $"{FormatForce(group.Force)} rated output each{(group.Variants > 1 ? $" - {group.Variants} variants" : string.Empty)}",
                 Foreground = new SolidColorBrush(Color.Parse("#707070")),
                 FontSize = 12
             };
@@ -1592,7 +1656,7 @@ namespace SEUtilityTools.Pages
             };
         }
 
-        private Button StepperButton(string text) => new()
+        private static Button StepperButton(string text) => new()
         {
             Content = new TextBlock
             {
@@ -1715,7 +1779,7 @@ namespace SEUtilityTools.Pages
             }
 
             double gravityMs2 = gravityG * G;
-            _gravityResult.Text = double.IsNaN(radius) || radius <= 0 ? $"Surface gravity: {Fmt(planet.SurfaceGravity)} g." : $"Gravitational acceleration at {Fmt(altitude)} m: {Fmt(gravityG, 3)} g ({Fmt(gravityMs2)} m/s²)" + (double.IsNaN(gravityLimitAlt) ? string.Empty : $" · negligible above approximately {Fmt(gravityLimitAlt)} m");
+            _gravityResult.Text = double.IsNaN(radius) || radius <= 0 ? $"Surface gravity: {Fmt(planet.SurfaceGravity)} g." : $"Gravitational acceleration at {Fmt(altitude)} m: {Fmt(gravityG, 3)} g ({Fmt(gravityMs2)} m/s²)" + (double.IsNaN(gravityLimitAlt) ? string.Empty : $" - negligible above approximately {Fmt(gravityLimitAlt)} m");
             _gravityFormula?.Text = string.Empty;
 
             double totalThrust = 0;
@@ -1734,7 +1798,7 @@ namespace SEUtilityTools.Pages
             {
                 int totalCounted = counts.Values.Sum();
                 int typesCounted = counts.Values.Count(c => c > 0);
-                _thrusterSummary.Text = $"{totalCounted:N0} downward thrusters · {typesCounted} types";
+                _thrusterSummary.Text = $"{totalCounted:N0} downward thrusters - {typesCounted} types";
             }
 
             if (_thrusterRows is not null)
@@ -1794,11 +1858,11 @@ namespace SEUtilityTools.Pages
             }
             else if (twr >= 1.0)
             {
-                SetHero(true, $"Hover possible (+{(twr - 1) * 100:F0}% thrust margin)", $"Thrust-to-weight ratio {twr:F2} · climb acceleration approximately {twr * gravityMs2 - gravityMs2:F1} m/s² · maximum hover mass {FormatMass(maxHoverMass)}", twr, "✓");
+                SetHero(true, $"Hover possible (+{(twr - 1) * 100:F0}% thrust margin)", $"Thrust-to-weight ratio {twr:F2} - climb acceleration approximately {twr * gravityMs2 - gravityMs2:F1} m/s² - maximum hover mass {FormatMass(maxHoverMass)}", twr, "✓");
             }
             else
             {
-                SetHero(false, $"Hover not possible - {FormatForce(weight - totalThrust)} of additional thrust required", $"Thrust-to-weight ratio {twr:F2} · mass exceeds hover capability by {FormatMass(mass - maxHoverMass)} · Add thrusters or reduce cargo", twr, "✕");
+                SetHero(false, $"Hover not possible - {FormatForce(weight - totalThrust)} of additional thrust required", $"Thrust-to-weight ratio {twr:F2} - mass exceeds hover capability by {FormatMass(mass - maxHoverMass)} - Add thrusters or reduce cargo", twr, "✕");
             }
 
             Data.ShipMassKg = _massBox?.Text ?? Data.ShipMassKg;
@@ -1851,12 +1915,21 @@ namespace SEUtilityTools.Pages
             => group.Force * ThrusterManager.EffectivenessAt(group.Representative, airDensity) * count;
 
         private sealed record ChartRequest(
-            PlanetData Planet, double Radius, double Thickness, double GravityLimitAlt,
-            double Density, double Limit, double Falloff,
-            List<ThrusterGroup> Groups, Dictionary<string, int> Counts,
-            double Mass, double Altitude);
+            PlanetData Planet,
+            double Radius,
+            double Thickness,
+            double GravityLimitAlt,
+            double Density,
+            double Limit,
+            double Falloff,
+            List<ThrusterGroup> Groups,
+            Dictionary<string, int> Counts,
+            double Mass,
+            double Altitude
+        );
 
         private sealed record RenderedCharts(byte[] HoverPng, string HoverCaption, byte[] DensityPng, string DensityCaption);
+
         private void ScheduleCharts(ChartRequest request)
         {
             _chartsCts?.Cancel();
@@ -2087,6 +2160,7 @@ namespace SEUtilityTools.Pages
                         StrokeWidth = 1,
                         PathEffect = SKPathEffect.CreateDash([6f, 4f], 0)
                     };
+
                     canvas.DrawLine(X(markerAltitude), top, X(markerAltitude), top + plotH, markerPaint);
                 }
 

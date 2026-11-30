@@ -5,7 +5,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using SEUtilityTools.API.Helpers;
-using SEUtilityTools.API.Interface;
 using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
@@ -68,14 +67,16 @@ namespace SEUtilityTools.Pages
                 title: "Debug Mode",
                 description: "Enable verbose logging to console",
                 getValue: () => Program.Config.Debug,
-                setValue: v => Program.Config.Debug = v));
+                setValue: v => Program.Config.Debug = v
+            ));
 
             body.Children.Add(BoolRow(
                 icon: "fa-solid fa-images",
                 title: "Convert Icons on Start",
                 description: "Convert block icons from DDS to PNG at launch",
                 getValue: () => Program.Config.ConvertIconsOnStart,
-                setValue: v => Program.Config.ConvertIconsOnStart = v));
+                setValue: v => Program.Config.ConvertIconsOnStart = v
+            ));
 
             body.Children.Add(new Border
             {
@@ -89,7 +90,8 @@ namespace SEUtilityTools.Pages
                 title: "Space Engineers Directory",
                 description: "Path to the Space Engineers installation",
                 getValue: () => Program.Config.SpaceEngineersDirectory,
-                setValue: v => Program.Config.SpaceEngineersDirectory = v));
+                setValue: v => Program.Config.SpaceEngineersDirectory = v
+            ));
 
             body.Children.Add(new Border
             {
@@ -117,6 +119,7 @@ namespace SEUtilityTools.Pages
                     RefreshBadge(badge, v.ToString(), isBool: true);
                 });
             };
+            
             return row;
         }
 
@@ -134,6 +137,7 @@ namespace SEUtilityTools.Pages
                     RefreshBadge(badge, v, isBool: false);
                 });
             };
+
             return row;
         }
 
@@ -254,7 +258,7 @@ namespace SEUtilityTools.Pages
 
         private static string BadgeText(string value, bool isBool) => isBool ? (value.Equals("True", StringComparison.OrdinalIgnoreCase) ? "Enabled" : "Disabled") : (value.Length > 55 ? "..." + value[^52..] : value);
 
-        private static IBrush BadgeForeground(string value, bool isBool) => isBool ? (value.Equals("True", StringComparison.OrdinalIgnoreCase) ? new SolidColorBrush(Color.Parse("#4ade80")) : new SolidColorBrush(Color.Parse("#f87171"))) : new SolidColorBrush(Color.Parse("#a0a0a0"));
+        private static SolidColorBrush BadgeForeground(string value, bool isBool) => isBool ? (value.Equals("True", StringComparison.OrdinalIgnoreCase) ? new SolidColorBrush(Color.Parse("#4ade80")) : new SolidColorBrush(Color.Parse("#f87171"))) : new SolidColorBrush(Color.Parse("#a0a0a0"));
 
         private void ShowBoolPopup(string title, string description, Func<bool> getValue, Action<bool> onSave)
         {

@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using SEUtilityTools.API.Binary;
 using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
@@ -14,13 +15,54 @@ namespace SEUtilityTools.Pages
 {
     public class PowerCalculator : API.Interface.Page
     {
-        public class PowerData : PageData
+        public class PowerData : PageData, IBinSerializable<PowerData>, ILegacyBinSerializable<PowerData>
         {
             public string SelectedBlueprint { get; set; } = string.Empty;
             public string SolarEfficiencyPct { get; set; } = "100";
             public string WindEfficiencyPct { get; set; } = "100";
             public string ActiveLoadPct { get; set; } = "100";
             public Dictionary<string, string> BlockCounts { get; set; } = [];
+
+            public override void Write(ref BinWriter writer)
+            {
+                writer.WriteString(SelectedBlueprint);
+                writer.WriteString(SolarEfficiencyPct);
+                writer.WriteString(WindEfficiencyPct);
+                writer.WriteString(ActiveLoadPct);
+
+                writer.WriteInt32(BlockCounts.Count);
+                foreach ((string key, string value) in BlockCounts)
+                {
+                    writer.WriteString(key);
+                    writer.WriteString(value);
+                }
+            }
+
+            public static PowerData Read(ref BinReader reader)
+            {
+                string selectedBlueprint = reader.ReadString();
+                string solarEfficiencyPct = reader.ReadString();
+                string windEfficiencyPct = reader.ReadString();
+                string activeLoadPct = reader.ReadString();
+
+                return new PowerData
+                {
+                    SelectedBlueprint = selectedBlueprint,
+                    SolarEfficiencyPct = solarEfficiencyPct,
+                    WindEfficiencyPct = windEfficiencyPct,
+                    ActiveLoadPct = activeLoadPct,
+                    BlockCounts = BinCollections.ReadStringDictionary(ref reader),
+                };
+            }
+
+            public static PowerData ReadLegacy(Dictionary<string, object?> members) => new()
+            {
+                SelectedBlueprint = LegacyValues.GetString(members, "SelectedBlueprint"),
+                SolarEfficiencyPct = LegacyValues.GetString(members, "SolarEfficiencyPct", "100"),
+                WindEfficiencyPct = LegacyValues.GetString(members, "WindEfficiencyPct", "100"),
+                ActiveLoadPct = LegacyValues.GetString(members, "ActiveLoadPct", "100"),
+                BlockCounts = LegacyValues.GetStringDictionary(members, "BlockCounts"),
+            };
         }
 
         public PowerData Data { get; set; } = new();
@@ -75,7 +117,7 @@ namespace SEUtilityTools.Pages
             });
             headerPanel.Children.Add(new TextBlock
             {
-                Text = "1 · Select the vessel    2 · Set the conditions    3 · Enter producers and consumers",
+                Text = "1. Select the vessel    2. Set the conditions    3. Enter producers and consumers",
                 Foreground = new SolidColorBrush(Color.Parse("#707070")),
                 FontSize = 13,
                 Margin = new Thickness(0, 4, 0, 0),
@@ -176,7 +218,11 @@ namespace SEUtilityTools.Pages
             {
                 Spacing = 0,
                 Margin = new Thickness(0, 0, 0, 12),
-                Children = { FieldLabel(label), editor }
+                Children =
+                {
+                    FieldLabel(label),
+                    editor
+                }
             };
 
             if (hint is not null)
@@ -195,6 +241,7 @@ namespace SEUtilityTools.Pages
                 FontSize = 14,
                 FontWeight = FontWeight.SemiBold
             });
+
             inner.Children.Add(new TextBlock
             {
                 Text = subtitle,
@@ -203,6 +250,7 @@ namespace SEUtilityTools.Pages
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 14)
             });
+            
             inner.Children.Add(content);
             return new Border
             {
@@ -298,6 +346,7 @@ namespace SEUtilityTools.Pages
             _loadText?.Text = loadLine;
             _loadBar?.Value = Math.Clamp(double.IsNaN(loadFrac) ? 0 : loadFrac, 0, 1);
             _heroGlyph?.Text = badgeGlyph;
+            
             if (_heroCard is null || _heroBadge is null || _heroGlyph is null || _loadBar is null || _verdict is null)
                 return;
 
@@ -353,7 +402,7 @@ namespace SEUtilityTools.Pages
             StackPanel content = new() { Spacing = 0 };
             content.Children.Add(FieldBlock("Blueprint - fills producers and consumers automatically", blueprintEditor, "Optional. Alternatively, enter block counts manually below."));
             content.Children.Add(_blueprintInfo);
-            return SectionCard("1 · Vessel", "Count the power blocks on board.", content);
+            return SectionCard("1. Vessel", "Count the power blocks on board.", content);
         }
 
         private Border BuildEnvironmentSection()
@@ -366,10 +415,10 @@ namespace SEUtilityTools.Pages
             content.Children.Add(FieldBlock("Solar efficiency (%)", BuildPresetField(_solarBox, ("Dark", "0"), ("Dusk", "50"), ("Full sun", "100")), " Scales solar panel output. Use 0 in deep space shadow or on planets at night."));
             content.Children.Add(FieldBlock("Wind efficiency (%)", BuildPresetField(_windBox, ("Calm", "0"), ("Breeze", "50"), ("Storm", "100")), "Scales wind turbine output. Turbines only work in atmosphere."));
             content.Children.Add(FieldBlock("Active load (%)", BuildPresetField(_loadBox, ("Idle only", "0"), ("Half", "50"), ("Full load", "100")), "Share of operational consumption assumed running (refineries, assemblers, thrusters at full burn)."));
-            return SectionCard("2 · Conditions", "Sun, wind and how hard the grid is working.", content);
+            return SectionCard("2. Conditions", "Sun, wind and how hard the grid is working.", content);
         }
 
-        private Control BuildPresetField(TextBox box, params (string Label, string Value)[] presets)
+        private static StackPanel BuildPresetField(TextBox box, params (string Label, string Value)[] presets)
         {
             StackPanel wrap = new() { Spacing = 0 };
             wrap.Children.Add(box);
@@ -379,12 +428,14 @@ namespace SEUtilityTools.Pages
                 Spacing = 6,
                 Margin = new Thickness(0, 8, 0, 0)
             };
+
             foreach ((string label, string value) in presets)
             {
                 Button preset = SecondaryButton(label, small: true);
                 preset.Click += (_, _) => box.Text = value;
                 row.Children.Add(preset);
             }
+            
             wrap.Children.Add(row);
             return wrap;
         }
@@ -420,6 +471,7 @@ namespace SEUtilityTools.Pages
                 {
                     _updating = false;
                 }
+                
                 RefreshPowerList();
             };
 
@@ -481,11 +533,34 @@ namespace SEUtilityTools.Pages
                 Orientation = Orientation.Horizontal,
                 Children =
                 {
-                    new Border { Child = _searchBox, MinWidth = 180, Margin = new Thickness(0, 0, 8, 8) },
-                    new Border { Child = _kindBox, Margin = new Thickness(0, 0, 8, 8) },
-                    new Border { Child = _gridBox, Margin = new Thickness(0, 0, 8, 8) },
-                    new Border { Child = _onlyUsedBox, Padding = new Thickness(4, 6, 0, 0), Margin = new Thickness(0, 0, 8, 8) },
-                    new Border { Child = _showZeroBox, Padding = new Thickness(4, 6, 0, 0), Margin = new Thickness(0, 0, 8, 8) }
+                    new Border
+                    {
+                        Child = _searchBox,
+                        MinWidth = 180,
+                        Margin = new Thickness(0, 0, 8, 8)
+                    },
+                    new Border
+                    {
+                        Child = _kindBox,
+                        Margin = new Thickness(0, 0, 8, 8)
+                    },
+                    new Border
+                    {
+                        Child = _gridBox,
+                        Margin = new Thickness(0, 0, 8, 8)
+                    },
+                    new Border
+                    {
+                        Child = _onlyUsedBox,
+                        Padding = new Thickness(4, 6, 0, 0),
+                        Margin = new Thickness(0, 0, 8, 8)
+                    },
+                    new Border
+                    {
+                        Child = _showZeroBox,
+                        Padding = new Thickness(4, 6, 0, 0),
+                        Margin = new Thickness(0, 0, 8, 8)
+                    }
                 }
             };
 
@@ -494,7 +569,12 @@ namespace SEUtilityTools.Pages
                 Orientation = Orientation.Horizontal,
                 Spacing = 8,
                 Margin = new Thickness(0, 4, 0, 4),
-                Children = { fillBtn, clearBtn, _producerSummary }
+                Children =
+                {
+                    fillBtn,
+                    clearBtn,
+                    _producerSummary
+                }
             };
 
             StackPanel content = new() { Spacing = 0 };
@@ -502,7 +582,7 @@ namespace SEUtilityTools.Pages
             content.Children.Add(actions);
             content.Children.Add(new Border { Height = 8 });
             content.Children.Add(_powerRows);
-            return SectionCard("3 · Power Blocks", "Enter how many of each block the grid carries. Fill copies the counts from the blueprint.", content);
+            return SectionCard("3. Power Blocks", "Enter how many of each block the grid carries. Fill copies the counts from the blueprint.", content);
         }
 
         private Border BuildBreakdownSection()
@@ -536,6 +616,7 @@ namespace SEUtilityTools.Pages
                 CaretBrush = Brushes.White,
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
+
             tb.TextChanged += (_, _) =>
             {
                 if (_updating)
@@ -662,6 +743,7 @@ namespace SEUtilityTools.Pages
             => b.DefinitionKind.Contains("WindTurbine", StringComparison.OrdinalIgnoreCase);
 
         private static IReadOnlyDictionary<string, BlockData>? _groupsSource;
+
         private static List<PowerGroup>? _groupsCache;
 
         private static List<PowerGroup> BuildGroups()
@@ -814,7 +896,7 @@ namespace SEUtilityTools.Pages
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
 
-            _blueprintInfo.Text = $"{bp.BlockCount:N0} blocks · {powerTypes:N0} distinct block types - values entered below";
+            _blueprintInfo.Text = $"{bp.BlockCount:N0} blocks - {powerTypes:N0} distinct block types - values entered below";
         }
 
         private void RefreshPowerList()
@@ -865,7 +947,7 @@ namespace SEUtilityTools.Pages
 
             int totalCounted = groups.Sum(g => ParseCount(Data.BlockCounts.TryGetValue(g.Key, out string? s) ? s : "0"));
             int typesCounted = groups.Count(g => ParseCount(Data.BlockCounts.TryGetValue(g.Key, out string? s) ? s : "0") > 0);
-            _producerSummary?.Text = groups.Count == 0 ? string.Empty : $"{totalCounted:N0} blocks · {typesCounted} types configured";
+            _producerSummary?.Text = groups.Count == 0 ? string.Empty : $"{totalCounted:N0} blocks - {typesCounted} types configured";
 
             if (groups.Count == 0)
             {
@@ -877,6 +959,7 @@ namespace SEUtilityTools.Pages
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(4, 12)
                 });
+
                 return;
             }
 
@@ -889,6 +972,7 @@ namespace SEUtilityTools.Pages
                     FontSize = 13,
                     Margin = new Thickness(4, 12)
                 });
+
                 return;
             }
 
@@ -993,6 +1077,7 @@ namespace SEUtilityTools.Pages
                 CaretBrush = Brushes.White,
                 Tag = group.Key
             };
+
             countBox.TextChanged += (_, _) =>
             {
                 if (_updating)
@@ -1038,8 +1123,15 @@ namespace SEUtilityTools.Pages
                 Orientation = Orientation.Horizontal,
                 Spacing = 6,
                 VerticalAlignment = VerticalAlignment.Center,
-                Children = { totalTb, minusBtn, countBox, plusBtn }
+                Children =
+                {
+                    totalTb,
+                    minusBtn,
+                    countBox,
+                    plusBtn
+                }
             };
+
             totalTb.VerticalAlignment = VerticalAlignment.Center;
             totalTb.MinWidth = 110;
             Grid.SetColumn(right, 1);
@@ -1073,7 +1165,7 @@ namespace SEUtilityTools.Pages
             if (g.Storage > 0)
                 parts.Add($"stores {FormatMWh(g.Storage)}");
 
-            return parts.Count > 0 ? string.Join(" · ", parts) + $" - {ShortKind(g.Kind)}" : ShortKind(g.Kind);
+            return parts.Count > 0 ? string.Join(" - ", parts) + $" - {ShortKind(g.Kind)}" : ShortKind(g.Kind);
         }
 
         private static string ShortKind(string kind)
@@ -1085,7 +1177,8 @@ namespace SEUtilityTools.Pages
 
         private void AdjustCount(string key, int delta)
         {
-            int current = 0;
+            int current;
+
             if (_countBoxes.TryGetValue(key, out TextBox? box))
             {
                 current = ParseCount(box.Text);
@@ -1182,8 +1275,12 @@ namespace SEUtilityTools.Pages
                 double eff = 1.0;
                 if (block is not null)
                 {
-                    if (IsSolar(block)) eff = solarEff;
-                    else if (IsWind(block)) eff = windEff;
+                    if (IsSolar(block))
+                    {
+                        eff = solarEff;
+                    }
+                    else if (IsWind(block))
+                        eff = windEff;
                 }
 
                 double gOut = count * g.Output * eff;
@@ -1236,7 +1333,7 @@ namespace SEUtilityTools.Pages
             else if (netActive >= 0)
             {
                 double frac = activeDemand > 0 ? activeDemand / Math.Max(output, 1e-9) : 0;
-                SetHero(0, $"Surplus of {FormatMW(netActive)} at full load.", $"Grid load {frac:P0} of production · idle surplus {FormatSignedMW(netIdle)}.", frac, "✓");
+                SetHero(0, $"Surplus of {FormatMW(netActive)} at full load.", $"Grid load {frac:P0} of production - idle surplus {FormatSignedMW(netIdle)}.", frac, "✓");
             }
             else if (netIdle >= 0)
             {
@@ -1264,7 +1361,7 @@ namespace SEUtilityTools.Pages
                 return string.Empty;
 
             if (output > 0 && draw > 0)
-                return $"+{FormatMW(output)} / −{FormatMW(draw)}";
+                return $"+{FormatMW(output)} / -{FormatMW(draw)}";
 
             if (output > 0)
                 return $"+{FormatMW(output)}";
@@ -1292,7 +1389,9 @@ namespace SEUtilityTools.Pages
             }
             if (drawBy.Count > 0)
             {
-                if (lines.Count > 0) lines.Add(string.Empty);
+                if (lines.Count > 0)
+                    lines.Add(string.Empty);
+
                 lines.Add("Top consumers (idle + active share):");
                 foreach ((string name, double mw) in drawBy.OrderByDescending(kv => kv.Value).Take(8))
                     lines.Add($"  • {name}: {FormatMW(mw)} ({(demand > 0 ? mw / demand : 0):P0} of demand)");
@@ -1308,6 +1407,7 @@ namespace SEUtilityTools.Pages
                 if (GroupKey(kv.Value).Equals(key, StringComparison.OrdinalIgnoreCase))
                     return kv.Value;
             }
+            
             return null;
         }
 

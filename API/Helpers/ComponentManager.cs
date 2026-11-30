@@ -321,10 +321,10 @@ namespace SEUtilityTools.API.Helpers
             return 0;
         }
 
-        public static double FullCargoMassKg(double volumeM3, ItemData item)
-            => item.VolumeLiters > 0 && volumeM3 > 0 ? volumeM3 * 1000 / item.VolumeLiters * item.MassKg : 0;
+        public static double FullCargoMassKg(double volumeM3, ItemData item) =>
+            item.VolumeLiters > 0 && volumeM3 > 0 ? volumeM3 * 1000 / item.VolumeLiters * item.MassKg : 0;
 
-        private static double ParseDouble(string? text, double fallback)
-            => double.TryParse(text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
+        private static double ParseDouble(string? text, double fallback) =>
+            double.TryParse(text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
     }
 }

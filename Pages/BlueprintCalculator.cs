@@ -10,7 +10,6 @@ using Avalonia.Threading;
 using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Extensions;
 using SEUtilityTools.API.Helpers;
-using SEUtilityTools.API.Interface;
 using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages
@@ -86,6 +85,7 @@ namespace SEUtilityTools.Pages
                     _progressBar.Value = 0;
                     _progressBar.IsVisible = true;
                 }
+
                 if (_loadingText is not null)
                 {
                     _loadingText.Text = $"0 / {total}";
@@ -437,9 +437,7 @@ namespace SEUtilityTools.Pages
 
         private sealed record BlueprintRow(string GridSize, int PCU, string IconPath, int Count, string Name);
 
-        private sealed record BlueprintDetailModel(
-            int TotalPCU, int BlockCount, int LargeBlocks, int SmallBlocks, int UniqueTypes,
-            Dictionary<string, int> Materials, List<BlueprintRow> Rows);
+        private sealed record BlueprintDetailModel(int TotalPCU, int BlockCount, int LargeBlocks, int SmallBlocks, int UniqueTypes, Dictionary<string, int> Materials, List<BlueprintRow> Rows);
 
         private void ShowBlueprintDetail(BlueprintData bp)
         {
@@ -464,6 +462,7 @@ namespace SEUtilityTools.Pages
                 {
                     if (ct.IsCancellationRequested || requestId != Volatile.Read(ref _detailRequestId))
                         return;
+
                     if (_detailArea is null)
                         return;
 
@@ -776,7 +775,7 @@ namespace SEUtilityTools.Pages
 
                 nameCell.Children.Add(new TextBlock
                 {
-                    Text = $"×{count}",
+                    Text = $">{count}",
                     Foreground = new SolidColorBrush(Color.Parse("#707070")),
                     FontSize = 13,
                     VerticalAlignment = VerticalAlignment.Center
@@ -981,6 +980,7 @@ namespace SEUtilityTools.Pages
             RefreshBlueprintList();
             if (_selectedBlueprint is null)
                 ShowPlaceholder();
+                
             _ = EnsureBlueprintsLoadedAsync();
         }
 

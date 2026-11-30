@@ -29,16 +29,20 @@ namespace SEUtilityTools.API.Data
             {
                 HashSet<string> generic = new(StringComparer.OrdinalIgnoreCase)
                 {
-                    "Block", "Blocks", "Thrust", "Thruster", "Thrusters"
+                    "Block",
+                    "Blocks",
+                    "Thrust",
+                    "Thruster",
+                    "Thrusters"
                 };
+
                 if (!string.IsNullOrWhiteSpace(CubeSize))
                     generic.Add(CubeSize.Trim());
                     
                 if (!string.IsNullOrWhiteSpace(ThrusterType))
                     generic.Add(ThrusterType.Trim());
 
-                List<string> extras = SplitWords(SubtypeId).Where(w => !generic.Contains(w)).ToList();
-                return string.Join(" ", extras);
+                return string.Join(" ", SplitWords(SubtypeId).Where(w => !generic.Contains(w)));
             }
         }
 
@@ -61,11 +65,7 @@ namespace SEUtilityTools.API.Data
                 string? previous = null;
                 foreach (string word in SplitWords(SubtypeId))
                 {
-                    if (word.Equals("Block", StringComparison.OrdinalIgnoreCase)
-                        || word.Equals("Blocks", StringComparison.OrdinalIgnoreCase)
-                        || word.Equals("Thrust", StringComparison.OrdinalIgnoreCase)
-                        || word.Equals("Thruster", StringComparison.OrdinalIgnoreCase)
-                        || word.Equals("Thrusters", StringComparison.OrdinalIgnoreCase))
+                    if (word.Equals("Block", StringComparison.OrdinalIgnoreCase) || word.Equals("Blocks", StringComparison.OrdinalIgnoreCase) || word.Equals("Thrust", StringComparison.OrdinalIgnoreCase) || word.Equals("Thruster", StringComparison.OrdinalIgnoreCase) || word.Equals("Thrusters", StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     if (previous is not null && word.Equals(previous, StringComparison.OrdinalIgnoreCase))

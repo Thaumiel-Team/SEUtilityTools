@@ -34,19 +34,21 @@ namespace SEUtilityTools.API.NET
             string script = Path.Combine(Path.GetTempPath(), "seut_update.bat");
             string pid = Environment.ProcessId.ToString();
 
-            File.WriteAllText(script, $"""
-                @echo off
-                :waitloop
-                tasklist /fi "PID eq {pid}" 2>nul | find "{pid}" >nul
-                if not errorlevel 1 (
-                    timeout /t 1 /nobreak >nul
-                    goto waitloop
-                )
-                copy /y "{tempFile}" "{currentExe}"
-                start "" "{currentExe}"
-                del "{tempFile}"
-                del "%~f0"
-                """);
+            File.WriteAllText(script, 
+                $"""
+                    @echo off
+                    :waitloop
+                    tasklist /fi "PID eq {pid}" 2>nul | find "{pid}" >nul
+                    if not errorlevel 1 (
+                        timeout /t 1 /nobreak >nul
+                        goto waitloop
+                    )
+                    copy /y "{tempFile}" "{currentExe}"
+                    start "" "{currentExe}"
+                    del "{tempFile}"
+                    del "%~f0"
+                """
+            );
 
             Process.Start(new ProcessStartInfo
             {

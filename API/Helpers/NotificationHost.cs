@@ -95,7 +95,7 @@ public class NotificationHost : ContentControl
         timer.Start();
     }
 
-    private Border CreateNotificationCard(Notification notification)
+    private static Border CreateNotificationCard(Notification notification)
     {
         (string? accentColor, string? icon) = notification.Severity switch
         {
@@ -119,6 +119,7 @@ public class NotificationHost : ContentControl
             Cursor = new Cursor(StandardCursorType.Hand),
             IsVisible = !notification.IsInteractive
         };
+        
         dismissBtn.Click += (_, _) => NotificationManager.Dismiss(notification);
 
         Icon iconControl = new()

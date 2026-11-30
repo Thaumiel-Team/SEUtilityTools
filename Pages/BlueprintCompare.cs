@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using SEUtilityTools.API.Binary;
 using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
@@ -12,10 +13,28 @@ namespace SEUtilityTools.Pages
 {
     public class BlueprintCompare : API.Interface.Page
     {
-        public class CompareData : PageData
+        public class CompareData : PageData, IBinSerializable<CompareData>, ILegacyBinSerializable<CompareData>
         {
             public string SelectedA { get; set; } = string.Empty;
             public string SelectedB { get; set; } = string.Empty;
+
+            public override void Write(ref BinWriter writer)
+            {
+                writer.WriteString(SelectedA);
+                writer.WriteString(SelectedB);
+            }
+
+            public static CompareData Read(ref BinReader reader) => new()
+            {
+                SelectedA = reader.ReadString(),
+                SelectedB = reader.ReadString(),
+            };
+
+            public static CompareData ReadLegacy(Dictionary<string, object?> members) => new()
+            {
+                SelectedA = LegacyValues.GetString(members, "SelectedA"),
+                SelectedB = LegacyValues.GetString(members, "SelectedB"),
+            };
         }
 
         public CompareData Data { get; set; } = new();
@@ -52,6 +71,7 @@ namespace SEUtilityTools.Pages
                 FontSize = 22,
                 FontWeight = FontWeight.Bold
             });
+
             header.Children.Add(new TextBlock
             {
                 Text = "Select two blueprints to compare PCU, blocks, mass and material cost.",
@@ -60,6 +80,7 @@ namespace SEUtilityTools.Pages
                 Margin = new Thickness(0, 4, 0, 0),
                 TextWrapping = TextWrapping.Wrap
             });
+
             header.Children.Add(BuildPickerCard());
             _statusText = new TextBlock
             {
@@ -67,6 +88,7 @@ namespace SEUtilityTools.Pages
                 FontSize = 12,
                 Margin = new Thickness(0, 10, 0, 0)
             };
+
             header.Children.Add(_statusText);
             Grid.SetRow(header, 0);
             root.Children.Add(header);
@@ -102,6 +124,7 @@ namespace SEUtilityTools.Pages
 
                 ScheduleUpdate();
             };
+
             _boxB.SelectionChanged += (_, _) =>
             {
                 if (_updating)
@@ -124,6 +147,7 @@ namespace SEUtilityTools.Pages
                 Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                 VerticalAlignment = VerticalAlignment.Bottom
             };
+
             swapBtn.Click += (_, _) =>
             {
                 (Data.SelectedA, Data.SelectedB) = (Data.SelectedB, Data.SelectedA);
@@ -142,6 +166,7 @@ namespace SEUtilityTools.Pages
                 Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                 VerticalAlignment = VerticalAlignment.Bottom
             };
+
             reloadBtn.Click += async (_, _) =>
             {
                 reloadBtn.IsEnabled = false;
@@ -214,7 +239,9 @@ namespace SEUtilityTools.Pages
 
         private void RefreshBoxes()
         {
-            if (_boxA is null || _boxB is null) return;
+            if (_boxA is null || _boxB is null)
+                return;
+
             _updating = true;
             try
             {
@@ -223,6 +250,7 @@ namespace SEUtilityTools.Pages
                 _boxB.ItemsSource = names.ToList();
                 _boxA.SelectedIndex = names.FindIndex(n => n.Equals(Data.SelectedA, StringComparison.OrdinalIgnoreCase));
                 _boxB.SelectedIndex = names.FindIndex(n => n.Equals(Data.SelectedB, StringComparison.OrdinalIgnoreCase));
+
                 if (_boxA.SelectedIndex < 0 && names.Count > 0)
                 {
                     _boxA.SelectedIndex = 0;
@@ -305,9 +333,12 @@ namespace SEUtilityTools.Pages
                 {
                     await Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        if (requestId != Volatile.Read(ref _detailRequestId) || _resultArea is null) return;
+                        if (requestId != Volatile.Read(ref _detailRequestId) || _resultArea is null)
+                            return;
+
                         ShowPlaceholder(a is null && b is null ? "No blueprints loaded. Press Reload to scan your local folder." : "Select two different blueprints above to compare.");
                     });
+
                     return;
                 }
 
@@ -386,7 +417,11 @@ namespace SEUtilityTools.Pages
 
             _statusText?.Text = a.Name.Equals(b.Name, StringComparison.OrdinalIgnoreCase) ? "Heads up: both slots point at the same blueprint - deltas will be zero." : $"{BlueprintManager.Blueprints.Count} blueprints loaded.";
 
-            StackPanel body = new() { Spacing = 0, Margin = new Thickness(28, 8, 28, 24) };
+            StackPanel body = new() 
+            {
+                Spacing = 0,
+                Margin = new Thickness(28, 8, 28, 24)
+            };
 
             body.Children.Add(BuildVersusHeader(a, b));
 
@@ -448,7 +483,7 @@ namespace SEUtilityTools.Pages
                 .ThenBy(r => r.Item1, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-        private Border BuildVersusHeader(BlueprintData a, BlueprintData b)
+        private static Border BuildVersusHeader(BlueprintData a, BlueprintData b)
         {
             Control Thumb(BlueprintData bp) => new Border
             {
@@ -468,6 +503,7 @@ namespace SEUtilityTools.Pages
                 Text = t, Foreground = Brushes.White, FontSize = 15,
                 FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap
             };
+
             TextBlock Sub(string t) => new()
             {
                 Text = t, Foreground = new SolidColorBrush(Color.Parse("#707070")),
@@ -477,12 +513,12 @@ namespace SEUtilityTools.Pages
             StackPanel sideA = new() { Spacing = 6 };
             sideA.Children.Add(Thumb(a));
             sideA.Children.Add(Name(a.Name));
-            sideA.Children.Add(Sub($"{a.BlockCount:N0} blocks · {a.TotalPCU:N0} PCU"));
+            sideA.Children.Add(Sub($"{a.BlockCount:N0} blocks - {a.TotalPCU:N0} PCU"));
 
             StackPanel sideB = new() { Spacing = 6 };
             sideB.Children.Add(Thumb(b));
             sideB.Children.Add(Name(b.Name));
-            sideB.Children.Add(Sub($"{b.BlockCount:N0} blocks · {b.TotalPCU:N0} PCU"));
+            sideB.Children.Add(Sub($"{b.BlockCount:N0} blocks - {b.TotalPCU:N0} PCU"));
 
             Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,*") };
             Border cardA = Card(sideA);
@@ -547,9 +583,26 @@ namespace SEUtilityTools.Pages
                     Orientation = Orientation.Horizontal, Spacing = 6,
                     Children =
                     {
-                        new TextBlock { Text = label, Foreground = new SolidColorBrush(Color.Parse("#707070")), FontSize = 12 },
-                        new TextBlock { Text = fmtVal, Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeight.SemiBold },
-                        new TextBlock { Text = $"({fmtDelta})", Foreground = new SolidColorBrush(Color.Parse(color)), FontSize = 12, FontWeight = FontWeight.SemiBold }
+                        new TextBlock
+                        {
+                            Text = label,
+                            Foreground = new SolidColorBrush(Color.Parse("#707070")),
+                            FontSize = 12
+                        },
+                        new TextBlock
+                        {
+                            Text = fmtVal,
+                            Foreground = Brushes.White,
+                            FontSize = 12,
+                            FontWeight = FontWeight.SemiBold
+                        },
+                        new TextBlock
+                        {
+                            Text = $"({fmtDelta})",
+                            Foreground = new SolidColorBrush(Color.Parse(color)),
+                            FontSize = 12,
+                            FontWeight = FontWeight.SemiBold
+                        }
                     }
                 }
             });
@@ -557,7 +610,10 @@ namespace SEUtilityTools.Pages
 
         private static Border BuildDiffTable(List<(string Name, int A, int B, int Delta)> rows, params (string Header, string Width)[] cols)
         {
-            Grid table = new() { RowDefinitions = new RowDefinitions("Auto,*") };
+            Grid table = new()
+            {
+                RowDefinitions = new RowDefinitions("Auto,*")
+            };
 
             Grid header = new()
             {
@@ -597,14 +653,20 @@ namespace SEUtilityTools.Pages
             {
                 rowsPanel.Children.Add(new TextBlock
                 {
-                    Text = "No differences", Foreground = new SolidColorBrush(Color.Parse("#484848")),
-                    FontSize = 13, Margin = new Thickness(12, 12)
+                    Text = "No differences",
+                    Foreground = new SolidColorBrush(Color.Parse("#484848")),
+                    FontSize = 13,
+                    Margin = new Thickness(12, 12)
                 });
             }
 
             foreach ((string name, int av, int bv, int d) in rows.Take(400))
             {
-                Grid row = new() { ColumnDefinitions = new ColumnDefinitions(string.Join(",", cols.Select(c => c.Width))) };
+                Grid row = new()
+                {
+                    ColumnDefinitions = new ColumnDefinitions(string.Join(",", cols.Select(c => c.Width)))
+                };
+
                 TextBlock nameTb = new()
                 {
                     Text = name, Foreground = new SolidColorBrush(Color.Parse("#c0c0c0")),
@@ -634,7 +696,13 @@ namespace SEUtilityTools.Pages
                 });
             }
 
-            ScrollViewer scroll = new() { Content = rowsPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 320 };
+            ScrollViewer scroll = new()
+            {
+                Content = rowsPanel,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = 320
+            };
+            
             Grid.SetRow(scroll, 1);
             table.Children.Add(scroll);
 

@@ -122,9 +122,7 @@ namespace SEUtilityTools.API.Helpers
                 LogManager.Info($"Found {ddsFiles.Length} DDS files in '{directoryPath}'");
 
                 if (ddsFiles.Length == 0)
-                {
                     return await IndexExistingPngsAsync(outputDir, ct).ConfigureAwait(false);
-                }
 
                 Directory.CreateDirectory(outputDir);
 
@@ -155,7 +153,8 @@ namespace SEUtilityTools.API.Helpers
                             Interlocked.Increment(ref converted);
 
                         progress?.Report(converted);
-                    }).ConfigureAwait(false);
+                    }
+                ).ConfigureAwait(false);
 
                 LogManager.Info($"Converted {converted}/{toConvert.Length} DDS files.");
                 return converted;

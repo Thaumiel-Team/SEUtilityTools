@@ -2,11 +2,22 @@
 
 namespace SEUtilityTools.API.Interface
 {
-    public abstract class PageData
+    public abstract class PageData : IBinWritable
     {
-        public byte[] ToBytes() => BinSerializer.Serialize((object)this);
+        public abstract void Write(ref BinWriter writer);
 
-        public static T FromBytes<T>(byte[] bytes) where T : PageData
-            => BinSerializer.Deserialize<T>(bytes) ?? throw new InvalidDataException($"Deserialization of '{typeof(T).FullName}' returned null.");
+        public byte[] ToBytes() =>
+            BinSerializer.Serialize((object)this);
+
+        public static T FromBytes<T>(byte[] bytes) where T : PageData, IBinSerializable<T>, ILegacyBinSerializable<T>
+        {
+            if (BinSerializer.TryDeserialize(bytes, out T value))
+                return value;
+
+            if (LegacyBinReader.TryRead(bytes, out T? legacy) && legacy is not null)
+                return legacy;
+
+            throw new InvalidDataException($"Deserialization of '{typeof(T).FullName}' failed.");
+        }
     }
 }

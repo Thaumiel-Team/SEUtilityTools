@@ -30,11 +30,11 @@ namespace SEUtilityTools.API.Yaml
 
         public static void Init()
         {
+            if (_serializer is not null && _deserializer is not null)
+                return;
+
             lock (_initLock)
             {
-                if (_serializer is not null)
-                    return;
-
                 _serializer = new SerializerBuilder()
                     .WithNamingConvention(CamelCaseNamingConvention.Instance)
                     .WithDefaultScalarStyle(ScalarStyle.SingleQuoted)

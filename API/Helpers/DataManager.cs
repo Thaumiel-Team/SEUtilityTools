@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using SEUtilityTools.API.Binary;
 using SEUtilityTools.API.Interface;
 
 namespace SEUtilityTools.API.Helpers
@@ -19,9 +20,7 @@ namespace SEUtilityTools.API.Helpers
         public static void SaveData<T>(Page page, T data) where T : PageData
         {
             if (!DataByPage.TryAdd(page.PageName, data))
-            {
                 DataByPage[page.PageName] = data;
-            }
         }
 
         /// <summary>
@@ -119,7 +118,7 @@ namespace SEUtilityTools.API.Helpers
         /// <param name="filename">The name of the file to load.</param>
         /// <param name="path">The directory the file will be loaded from.</param>
         /// <returns>An instance of T if the file exists and deserialization succeeds, otherwise null.</returns>
-        public static async Task<T?> LoadFromFileAsync<T>(string filename, string path) where T : PageData, new()
+        public static async Task<T?> LoadFromFileAsync<T>(string filename, string path) where T : PageData, IBinSerializable<T>, ILegacyBinSerializable<T>, new()
         {
             string fullPath = Path.Combine(path, filename);
             if (!File.Exists(fullPath))
@@ -139,19 +138,19 @@ namespace SEUtilityTools.API.Helpers
         /// <summary>
         /// Loads a PageData derived type from a binary file asynchronously.
         /// </summary>
-        public static Task<T?> LoadFromFileAsync<T>(string filename) where T : PageData, new()
+        public static Task<T?> LoadFromFileAsync<T>(string filename) where T : PageData, IBinSerializable<T>, ILegacyBinSerializable<T>, new()
             => LoadFromFileAsync<T>(filename, AppContext.BaseDirectory);
 
         /// <summary>
         /// Loads a PageData derived type from a binary file asynchronously.
         /// </summary>
-        public static Task<T?> LoadFromFileAsync<T>(Page page) where T : PageData, new()
+        public static Task<T?> LoadFromFileAsync<T>(Page page) where T : PageData, IBinSerializable<T>, ILegacyBinSerializable<T>, new()
             => LoadFromFileAsync<T>($"{page.PageName}-Data.bin", AppContext.BaseDirectory);
 
         /// <summary>
         /// Loads a PageData derived type from a binary file synchronously.
         /// </summary>
-        public static T? LoadFromFile<T>(string filename, string path) where T : PageData, new()
+        public static T? LoadFromFile<T>(string filename, string path) where T : PageData, IBinSerializable<T>, ILegacyBinSerializable<T>, new()
         {
             string fullPath = Path.Combine(path, filename);
             if (!File.Exists(fullPath))
@@ -170,13 +169,13 @@ namespace SEUtilityTools.API.Helpers
         /// <summary>
         /// Loads a PageData derived type from a binary file synchronously.
         /// </summary>
-        public static T? LoadFromFile<T>(string filename) where T : PageData, new()
+        public static T? LoadFromFile<T>(string filename) where T : PageData, IBinSerializable<T>, ILegacyBinSerializable<T>, new()
             => LoadFromFile<T>(filename, AppContext.BaseDirectory);
 
         /// <summary>
         /// Loads a PageData derived type from a binary file synchronously.
         /// </summary>
-        public static T? LoadFromFile<T>(Page page) where T : PageData, new()
+        public static T? LoadFromFile<T>(Page page) where T : PageData, IBinSerializable<T>, ILegacyBinSerializable<T>, new()
             => LoadFromFile<T>($"{page.PageName}-Data.bin", AppContext.BaseDirectory);
     }
 }

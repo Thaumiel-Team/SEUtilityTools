@@ -16,23 +16,22 @@ static class Program
     private const int ATTACH_PARENT_PROCESS = -1;
 #endif
 
-    public static readonly Version Version = new(1, 2, 0);
+    public static readonly Version Version = new(1, 3, 0);
     public static event Action? ApplicationStart;
     public static Config Config => ConfigManager.Config;
 
     [STAThread]
-    public static async Task Main(string[] args)
+    public static void Main(string[] args)
     {
         if (CrashWatchdog.IsWatchdogArgs(args))
         {
-            Environment.ExitCode = await CrashWatchdog.RunWatchdogAsync(args).ConfigureAwait(false);
+            Environment.ExitCode = CrashWatchdog.RunWatchdogAsync(args).GetAwaiter().GetResult();
             return;
         }
 
         AppDomain.CurrentDomain.UnhandledException += (_, ev) =>
         {
             Exception ex = ev.ExceptionObject as Exception ?? new Exception("Unknown unhandled exception.");
-
             CrashWatchdog.HandleFatalException(ex, "AppDomain.UnhandledException");
         };
 
@@ -72,7 +71,13 @@ static class Program
 
 
         if (Config.ConvertIconsOnStart)
-            await Task.WhenAll(ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "Cubes")), ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "component"), outputDir: "ConvertedComponents")).ConfigureAwait(false);
+        {
+            Task.WhenAll(
+                ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "Cubes")),
+                ImageConverter.ConvertDirectoryAsync(Path.Combine(Config.SpaceEngineersDirectory, "Content", "Textures", "GUI", "Icons", "component"), outputDir: "ConvertedComponents"))
+                .GetAwaiter()
+                .GetResult();
+        }
 
         AppBuilder appBuilder = BuildAvaloniaApp();
         appBuilder.StartWithClassicDesktopLifetime(args);

@@ -206,6 +206,31 @@
                         </Button>
                     </Grid>
 
+                    <!-- Wiki -->
+                    <Grid>
+                        <Rectangle x:Name="WikiIndicator"
+                                   Width="3"
+                                   HorizontalAlignment="Left"
+                                   Fill="White"
+                                   IsVisible="False"
+                                   RadiusX="2"
+                                   RadiusY="2"/>
+                        <Button x:Name="WikiButton"
+                                Classes="navItem"
+                                Margin="6,0,0,0"
+                                Click="WikiButtonClick">
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <ic:Icon Value="fa-solid fa-server"
+                                         FontSize="18"
+                                         Foreground="#a0a0a0"/>
+                                <TextBlock Text="Space Engineers Wiki"
+                                           Foreground="#c0c0c0"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
                     <!-- GPS Group -->
                     <StackPanel Spacing="0">
                         <Button x:Name="GPSGroupBtn"

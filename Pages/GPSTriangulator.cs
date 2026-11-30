@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using SEUtilityTools.API.Binary;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Interface;
 using SEUtilityTools.API.Struct;
@@ -14,9 +15,31 @@ namespace SEUtilityTools.Pages
 {
     public class GPSTriangulator : API.Interface.Page
     {
-        public class TriangulatorData : PageData
+        public class TriangulatorData : PageData, IBinSerializable<TriangulatorData>, ILegacyBinSerializable<TriangulatorData>
         {
             public List<GPS> Points { get; set; } = [];
+
+            public override void Write(ref BinWriter writer)
+            {
+                writer.WriteInt32(Points.Count);
+                foreach (GPS point in Points)
+                    point.Write(ref writer);
+            }
+
+            public static TriangulatorData Read(ref BinReader reader)
+            {
+                int count = reader.ReadCount();
+                List<GPS> points = new(count);
+                for (int i = 0; i < count; i++)
+                    points.Add(GPS.Read(ref reader));
+
+                return new TriangulatorData { Points = points };
+            }
+
+            public static TriangulatorData ReadLegacy(Dictionary<string, object?> members) => new()
+            {
+                Points = LegacyValues.GetList(members, "Points", GPS.ReadLegacy),
+            };
         }
 
         public TriangulatorData Data { get; set; } = new();
@@ -323,7 +346,11 @@ namespace SEUtilityTools.Pages
             Grid.SetRow(headerPanel, 0);
             root.Children.Add(headerPanel);
 
-            WrapPanel pills = new() { Margin = new Thickness(0, 0, 0, 24) };
+            WrapPanel pills = new()
+            {
+                Margin = new Thickness(0, 0, 0, 24)
+            };
+            
             foreach (GPS point in Data.Points)
             {
                 pills.Children.Add(new Border

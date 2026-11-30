@@ -4,7 +4,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using SEUtilityTools.API.Interface;
 using Icons = Optris.Icons.Avalonia;
 
 namespace SEUtilityTools.Pages

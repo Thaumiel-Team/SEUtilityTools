@@ -1,8 +1,9 @@
 using System.Globalization;
+using SEUtilityTools.API.Binary;
 
 namespace SEUtilityTools.API.Struct
 {
-    public struct GPS
+    public struct GPS : IBinSerializable<GPS>, ILegacyBinSerializable<GPS>
     {
         public string Name { get; set; }
         public Vector3 Coordinates { get; set; }
@@ -22,9 +23,29 @@ namespace SEUtilityTools.API.Struct
         /// <summary>
         /// Returns the GPS coordinates in the Space Engineers format.
         /// </summary>
-        public override string ToString()
+        public override string ToString() =>
+            string.Create(CultureInfo.InvariantCulture, $"GPS:{Name}:{Coordinates.X}:{Coordinates.Y}:{Coordinates.Z}");
+
+        public void Write(ref BinWriter writer)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"GPS:{Name}:{Coordinates.X}:{Coordinates.Y}:{Coordinates.Z}");
+            writer.WriteString(Name);
+            Coordinates.Write(ref writer);
+        }
+
+        public static GPS Read(ref BinReader reader) => new()
+        {
+            Name = reader.ReadString(),
+            Coordinates = Vector3.Read(ref reader),
+        };
+
+        public static GPS ReadLegacy(Dictionary<string, object?> members)
+        {
+            string name = LegacyValues.GetString(members, "Name");
+            Vector3 coordinates = LegacyValues.GetObject(members, "Coordinates") is { } coordinateValues
+                ? Vector3.ReadLegacy(coordinateValues)
+                : default;
+
+            return new GPS(name, coordinates);
         }
     }
 }

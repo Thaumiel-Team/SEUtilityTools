@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace SEUtilityTools.API.Helpers
 {
-    public static class CrashWatchdog
+    public static partial class CrashWatchdog
     {
         private const string UploadEndpoint = "https://selogs.thaumiel-servers.workers.dev/error";
         private const string StateRootName = "SEUtilityTools";
@@ -44,8 +44,8 @@ namespace SEUtilityTools.API.Helpers
             }
         }
 
-        [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+        [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+        private static partial int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
         private const uint MB_OK = 0x00000000;
         private const uint MB_YESNO = 0x00000004;
@@ -161,14 +161,16 @@ namespace SEUtilityTools.API.Helpers
                     null,
                     Environment.ProcessId,
                     AppContext.BaseDirectory,
-                    "Unhandled exception (watchdog unavailable)");
+                    "Unhandled exception (watchdog unavailable)"
+                );
 
                 ShowAlert(
                     "SEUtilityTools Crash",
                     $"SEUtilityTools has crashed and the crash watchdog could not be started.\n\n" +
                     $"A report was saved to:\n{reportPath}\n\n" +
                     "Please attach it to a GitHub issue.",
-                    error: true);
+                    error: true
+                );
             }
 
             Environment.Exit(1);
@@ -337,7 +339,8 @@ namespace SEUtilityTools.API.Helpers
                 $"Reason: {reason}\n\n" +
                 $"A crash report was saved to:\n{reportPath}\n\n" +
                 "Upload this report to help improve the tool?",
-                defaultYes: true);
+                defaultYes: true
+            );
 
             string uploadResult = "The crash report was not uploaded.";
             if (upload)
@@ -350,7 +353,8 @@ namespace SEUtilityTools.API.Helpers
             bool restart = AskYesNo(
                 "SEUtilityTools Crash",
                 $"{uploadResult}\n\nDo you want to restart SEUtilityTools?",
-                defaultYes: true);
+                defaultYes: true
+            );
 
             if (restart)
             {
@@ -366,7 +370,8 @@ namespace SEUtilityTools.API.Helpers
                     "SEUtilityTools Crash",
                     $"Could not restart SEUtilityTools:\n{restartError}\n\n" +
                     $"The crash report is at:\n{reportPath}",
-                    error: true);
+                    error: true
+                );
             }
 
             Cleanup(stateDir);
@@ -670,7 +675,12 @@ namespace SEUtilityTools.API.Helpers
                 {
                     bool? result = RunLinuxDialog(
                         "zenity",
-                        ["--question", $"--title={title}", $"--text={message}", "--width=520"]
+                        [
+                            "--question",
+                            $"--title={title}",
+                            $"--text={message}",
+                            "--width=520"
+                        ]
                     );
 
                     if (result.HasValue)
@@ -678,7 +688,13 @@ namespace SEUtilityTools.API.Helpers
 
                     result = RunLinuxDialog(
                         "kdialog",
-                        ["--title", title, "--yesno", message, defaultYes ? "--defaultyes" : "--defaultno"]
+                        [
+                            "--title",
+                            title,
+                            "--yesno",
+                            message,
+                            defaultYes ? "--defaultyes" : "--defaultno"
+                        ]
                     );
 
                     if (result.HasValue)
@@ -708,7 +724,12 @@ namespace SEUtilityTools.API.Helpers
                 {
                     bool? result = RunLinuxDialog(
                         "zenity",
-                        [error ? "--error" : "--warning", $"--title={title}", $"--text={message}", "--width=520"]
+                        [
+                            error ? "--error" : "--warning",
+                            $"--title={title}",
+                            $"--text={message}",
+                            "--width=520"
+                        ]
                     );
 
                     if (result.HasValue)
@@ -716,7 +737,11 @@ namespace SEUtilityTools.API.Helpers
 
                     result = RunLinuxDialog(
                         "kdialog",
-                        [error ? "--error" : "--sorry", title, message]
+                        [
+                            error ? "--error" : "--sorry",
+                            title,
+                            message
+                        ]
                     );
 
                     if (result.HasValue)

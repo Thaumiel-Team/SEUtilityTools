@@ -1,21 +1,16 @@
+using SEUtilityTools.API.Binary;
+
 namespace SEUtilityTools.API.Struct
 {
-    public struct Vector3
+    public readonly struct Vector3(float x, float y, float z) : IBinSerializable<Vector3>, ILegacyBinSerializable<Vector3>
     {
-        public float X { get; }
-        public float Y { get; }
-        public float Z { get; }
-
-        public Vector3(float x, float y, float z)
-        {
-            X = x;
-            Y = y;
-            Z = z;
-        }
+        public float X { get; } = x;
+        public float Y { get; } = y;
+        public float Z { get; } = z;
 
         public readonly float Magnitude => MathF.Sqrt(X * X + Y * Y + Z * Z);
 
-        public Vector3 Normalize()
+        public readonly Vector3 Normalize()
         {
             float mag = Magnitude;
             return mag == 0 ? new Vector3(0, 0, 0) : new Vector3(X / mag, Y / mag, Z / mag);
@@ -35,5 +30,21 @@ namespace SEUtilityTools.API.Struct
         public static Vector3 operator /(Vector3 v, float scalar) => new(v.X / scalar, v.Y / scalar, v.Z / scalar);
 
         public override readonly string ToString() => $"({X}, {Y}, {Z})";
+
+        public void Write(ref BinWriter writer)
+        {
+            writer.WriteSingle(X);
+            writer.WriteSingle(Y);
+            writer.WriteSingle(Z);
+        }
+
+        public static Vector3 Read(ref BinReader reader) =>
+            new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+
+        public static Vector3 ReadLegacy(Dictionary<string, object?> members) => new(
+            LegacyValues.GetSingle(members, "X"),
+            LegacyValues.GetSingle(members, "Y"),
+            LegacyValues.GetSingle(members, "Z")
+        );
     }
 }

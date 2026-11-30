@@ -3,7 +3,6 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Optris.Icons.Avalonia;
 using Optris.Icons.Avalonia.FontAwesome;
 using SEUtilityTools.API.Helpers;
-using SEUtilityTools.API.NET;
 
 namespace SEUtilityTools
 {
@@ -14,9 +13,7 @@ namespace SEUtilityTools
             IconProvider.Current.Register<FontAwesomeIconProvider>();
 
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            {
                 desktop.MainWindow = new MainWindow();
-            }
 
             base.OnFrameworkInitializationCompleted();
             _ = InitializeAsync();
@@ -26,8 +23,7 @@ namespace SEUtilityTools
         {
             try
             {
-                VersionRequest request = new();
-                await Task.WhenAll(BlockManager.Init(), request.SendAsync()).ConfigureAwait(false);
+                await Task.WhenAll(BlockManager.Init()).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
