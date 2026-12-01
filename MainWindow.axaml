@@ -1,3 +1,10 @@
+<!--
+<copyright file="MainWindow.axaml" company="Thaumiel Team">
+Copyright (c) Thaumiel Team. All rights reserved.
+Licensed under the GNU General Public License v3.0 (GPL-3.0).
+</copyright>
+-->
+
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="using:Optris.Icons.Avalonia"

@@ -1,4 +1,11 @@
-﻿using SEUtilityTools.API.Binary;
+﻿// -----------------------------------------------------------------------
+// <copyright file="PageData.cs" company="Thaumiel Team">
+// Copyright (c) Thaumiel Team. All rights reserved.
+// Licensed under the GNU General Public License v3.0 (GPL-3.0).
+// </copyright>
+// -----------------------------------------------------------------------
+
+using SEUtilityTools.API.Binary;
 
 namespace SEUtilityTools.API.Interface
 {

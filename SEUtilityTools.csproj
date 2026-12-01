@@ -104,6 +104,12 @@
     <PackageReference Include="Optris.Icons.Avalonia.FontAwesome" Version="12.1.0" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.2" />
   </ItemGroup>
+
+  <Target Name="EnsureCopyright" BeforeTargets="BeforeBuild">
+    <Message Text="Running copyright script on $(MSBuildProjectDirectory)..." Importance="high" />
+    <Exec Condition="'$(OS)' == 'Windows_NT'" Command="python &quot;$(MSBuildProjectDirectory)\copyright.py&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
+    <Exec Condition="'$(OS)' != 'Windows_NT'" Command="python &quot;$(MSBuildProjectDirectory)/copyright.py&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
+  </Target>
   
   <Target Name="KillAllInstances" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT'">
     <Exec Command="taskkill /F /IM SEUtilityTools.exe" IgnoreExitCode="true" ContinueOnError="true" />

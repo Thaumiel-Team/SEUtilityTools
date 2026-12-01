@@ -1,3 +1,10 @@
+// -----------------------------------------------------------------------
+// <copyright file="Wiki.cs" company="Thaumiel Team">
+// Copyright (c) Thaumiel Team. All rights reserved.
+// Licensed under the GNU General Public License v3.0 (GPL-3.0).
+// </copyright>
+// -----------------------------------------------------------------------
+
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -60,12 +67,11 @@ namespace SEUtilityTools.Pages
 
         public override Control CreateContent()
         {
-            Uri source = GetSourceUri(Data.Url);
-
             _web = new NativeWebView
             {
-                Source = source,
+                Source = GetSourceUri(Data.Url),
                 Background = BackgroundBrush,
+                UserAgent = "SEUtilityTools/1.0.0"
             };
 
             _web.NavigationCompleted += OnNavigationCompleted;

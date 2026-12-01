@@ -1,5 +1,11 @@
+// -----------------------------------------------------------------------
+// <copyright file="Program.cs" company="Thaumiel Team">
+// Copyright (c) Thaumiel Team. All rights reserved.
+// Licensed under the GNU General Public License v3.0 (GPL-3.0).
+// </copyright>
+// -----------------------------------------------------------------------
+
 using Avalonia;
-using Avalonia.Controls.ApplicationLifetimes;
 using SEUtilityTools.API.Helpers;
 using SEUtilityTools.API.Yaml;
 using System.Runtime.InteropServices;
@@ -16,7 +22,7 @@ static class Program
     private const int ATTACH_PARENT_PROCESS = -1;
 #endif
 
-    public static readonly Version Version = new(1, 3, 0);
+    public static readonly Version Version = new(1, 2, 0);
     public static event Action? ApplicationStart;
     public static Config Config => ConfigManager.Config;
 
