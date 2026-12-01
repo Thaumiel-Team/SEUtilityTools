@@ -21,7 +21,9 @@ namespace SEUtilityTools.API.NET
 
         public override RequestType Method => RequestType.Get;
 
-        public override string CustomUrl => "https://seversionmanager.thaumiel-servers.workers.dev";
+        public override bool UseCustomUrl => true;
+
+        public override string CustomUrl => "https://seversionmanager.thaumiel-servers.workers.dev/";
 
         public override void OnRequestCompleted(NetworkResponse response)
         {
