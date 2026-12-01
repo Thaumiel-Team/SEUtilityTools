@@ -7,6 +7,7 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text;
 using SEUtilityTools.API.NET;
 
@@ -49,6 +50,7 @@ namespace SEUtilityTools.API.Helpers
         private static readonly Lock _fileLock = new();
         private static string? _sessionLogPath;
         private static StreamWriter? _sessionWriter;
+        private static int _errorUploadInFlight;
 
         public static void InitSessionLog()
         {
@@ -131,35 +133,66 @@ namespace SEUtilityTools.API.Helpers
             catch { }
         }
 
-        public static void Info(string message)
+        public static void Info(string message, [CallerMemberName] string caller = "")
         {
             EnqueueLog(new(message, LogSeverity.Info, DateTime.Now));
-            WriteConsole($"{DateTime.Now:HH:mm:ss} [INFO] {message}", ConsoleColor.Cyan);
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [INFO] {caller}: {message}", ConsoleColor.Cyan);
         }
 
-        public static void Warn(string message)
+        public static void Warn(string message, [CallerMemberName] string caller = "")
         {
             EnqueueLog(new(message, LogSeverity.Warning, DateTime.Now));
-            WriteConsole($"{DateTime.Now:HH:mm:ss} [WARN] {message}", ConsoleColor.Yellow);
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [WARN] {caller}: {message}", ConsoleColor.Yellow);
         }
 
-        public static void Error(string message)
+        public static void Error(string message, [CallerMemberName] string caller = "")
+        {
+            ErrorNoUpload(message, caller);
+
+            if (!Program.Config.AutoErrorUpload)
+                return;
+
+            if (Interlocked.CompareExchange(ref _errorUploadInFlight, 1, 0) != 0)
+                return;
+
+            string context = string.IsNullOrEmpty(caller) ? message : $"{caller}: {message}";
+            _ = UploadErrorReportAsync(context, caller);
+        }
+
+        internal static void ErrorNoUpload(string message, string caller = "")
         {
             EnqueueLog(new(message, LogSeverity.Error, DateTime.Now));
-            WriteConsole($"{DateTime.Now:HH:mm:ss} [ERROR] {message}", ConsoleColor.Red);
+            string context = string.IsNullOrEmpty(caller) ? message : $"{caller}: {message}";
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [ERROR]  {context}", ConsoleColor.Red);
         }
 
-        public static void Debug(string message)
+        private static async Task UploadErrorReportAsync(string context, string caller)
+        {
+            try
+            {
+                await new ErrorRequest(context).SendRequestAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                ErrorNoUpload($"Failed to upload error report: {ex.Message}", caller);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _errorUploadInFlight, 0);
+            }
+        }
+
+        public static void Debug(string message, [CallerMemberName] string caller = "")
         {
             EnqueueLog(new(message, LogSeverity.Debug, DateTime.Now));
             if (Program.Config.Debug)
-                WriteConsole($"{DateTime.Now:HH:mm:ss} [DEBUG] {message}", ConsoleColor.Green);
+                WriteConsole($"{DateTime.Now:HH:mm:ss} [DEBUG] {caller}: {message}", ConsoleColor.Green);
         }
 
-        public static void Critical(string message)
+        public static void Critical(string message, [CallerMemberName] string caller = "")
         {
             EnqueueLog(new(message, LogSeverity.Critical, DateTime.Now));
-            WriteConsole($"{DateTime.Now:HH:mm:ss} [CRITICAL] {message}", ConsoleColor.DarkRed);
+            WriteConsole($"{DateTime.Now:HH:mm:ss} [CRITICAL] {caller}: {message}", ConsoleColor.DarkRed);
         }
 
         public static void Silent(string message) =>

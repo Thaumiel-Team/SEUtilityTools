@@ -11,6 +11,7 @@ namespace SEUtilityTools
     {
         public bool Debug { get; set; } = false;
         public bool ConvertIconsOnStart { get; set; } = true;
+        public bool AutoErrorUpload { get; set; } = true;
         public string IconLocation { get; set; } = string.Empty;
         public string BlockLocation { get; set; } = string.Empty;
 

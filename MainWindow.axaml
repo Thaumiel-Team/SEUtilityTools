@@ -227,7 +227,7 @@ Licensed under the GNU General Public License v3.0 (GPL-3.0).
                                 Margin="6,0,0,0"
                                 Click="WikiButtonClick">
                             <StackPanel Orientation="Horizontal" Spacing="14">
-                                <ic:Icon Value="fa-solid fa-server"
+                                <ic:Icon Value="fa-solid fa-book"
                                          FontSize="18"
                                          Foreground="#a0a0a0"/>
                                 <TextBlock Text="Space Engineers Wiki"

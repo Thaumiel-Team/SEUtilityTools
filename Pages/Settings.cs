@@ -5,12 +5,14 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using SEUtilityTools.API.Data;
 using SEUtilityTools.API.Helpers;
 using Icons = Optris.Icons.Avalonia;
 
@@ -85,6 +87,14 @@ namespace SEUtilityTools.Pages
                 setValue: v => Program.Config.ConvertIconsOnStart = v
             ));
 
+            body.Children.Add(BoolRow(
+                icon: "fa-solid fa-upload",
+                title: "Allow Automatic error uploading",
+                description: "Whether errors are allowed to be automatically uploaded to the SE Utility tools API",
+                getValue: () => Program.Config.AutoErrorUpload,
+                setValue: v => Program.Config.AutoErrorUpload = v
+            ));
+
             body.Children.Add(new Border
             {
                 Height = 8
@@ -105,6 +115,21 @@ namespace SEUtilityTools.Pages
                 Height = 16
             });
             body.Children.Add(ReloadButton());
+
+            body.Children.Add(new Border
+            {
+                Height = 24
+            });
+
+            body.Children.Add(SectionHeader("About"));
+
+            body.Children.Add(ActionRow(
+                icon: "fa-solid fa-cubes",
+                title: "Third-Party Packages",
+                description: "Copyright and source repositories for bundled dependencies",
+                badgeText: $"{ThirdPartyPackage.All.Count} packages",
+                onClick: ShowThirdPartyPackagesPopup
+            ));
 
             ScrollViewer scroll = new() { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             Grid.SetRow(scroll, 1);
@@ -144,6 +169,16 @@ namespace SEUtilityTools.Pages
                     RefreshBadge(badge, v, isBool: false);
                 });
             };
+
+            return row;
+        }
+
+        private Border ActionRow(string icon, string title, string description, string badgeText, Action onClick)
+        {
+            Border badge = MakeBadge(badgeText, isBool: false);
+            Border row = MakeRow(icon, title, description, badge);
+
+            row.PointerPressed += (_, _) => onClick();
 
             return row;
         }
@@ -307,7 +342,124 @@ namespace SEUtilityTools.Pages
             ShowPopup(title, description, tb, () => onSave(edited));
         }
 
-        private void ShowPopup(string title, string description, Control editor, Action onSave)
+        private void ShowThirdPartyPackagesPopup()
+        {
+            StackPanel list = new()
+            {
+                Spacing = 8
+            };
+
+            foreach (ThirdPartyPackage package in ThirdPartyPackage.All)
+                list.Children.Add(PackageCard(package));
+
+            ShowPopup(
+                "Third-Party Packages",
+                "Packages bundled with SE Utility Tools, their copyright holders and source repositories.",
+                new ScrollViewer
+                {
+                    Content = list,
+                    MaxHeight = 380,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+                },
+                onSave: null,
+                width: 560
+            );
+        }
+
+        private static Border PackageCard(ThirdPartyPackage package)
+        {
+            Grid header = new()
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto")
+            };
+
+            TextBlock name = new()
+            {
+                Text = $"{package.Package} {package.Version}",
+                Foreground = Brushes.White,
+                FontSize = 13,
+                FontWeight = FontWeight.SemiBold
+            };
+
+            TextBlock license = new()
+            {
+                Text = package.License,
+                Foreground = new SolidColorBrush(Color.Parse("#4ade80")),
+                FontSize = 11,
+                FontFamily = new FontFamily("Consolas,Menlo,monospace"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            Grid.SetColumn(name, 0);
+            Grid.SetColumn(license, 1);
+            header.Children.Add(name);
+            header.Children.Add(license);
+
+            StackPanel body = new()
+            {
+                Spacing = 3,
+                Children =
+                {
+                    header,
+                    new TextBlock
+                    {
+                        Text = package.Copyright,
+                        Foreground = new SolidColorBrush(Color.Parse("#707070")),
+                        FontSize = 11,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                }
+            };
+
+            if (!string.IsNullOrWhiteSpace(package.RepoUrl))
+                body.Children.Add(RepoLink(package.RepoUrl));
+
+            return new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#0f0f0f")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#252525")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 10),
+                Child = body
+            };
+        }
+
+        private static TextBlock RepoLink(string url)
+        {
+            TextBlock link = new()
+            {
+                Text = url,
+                Foreground = new SolidColorBrush(Color.Parse("#a0a0a0")),
+                FontSize = 11,
+                FontFamily = new FontFamily("Consolas,Menlo,monospace"),
+                TextDecorations = TextDecorations.Underline,
+                Cursor = new Cursor(StandardCursorType.Hand)
+            };
+
+            link.PointerEntered += (_, _) => link.Foreground = Brushes.White;
+            link.PointerExited += (_, _) => link.Foreground = new SolidColorBrush(Color.Parse("#a0a0a0"));
+            link.PointerPressed += (_, e) =>
+            {
+                e.Handled = true;
+
+                try
+                {
+                    Process.Start(new ProcessStartInfo(url)
+                    {
+                        UseShellExecute = true
+                    });
+                }
+                catch (Exception ex)
+                {
+                    LogManager.ErrorNoUpload($"Could not open '{url}': {ex.Message}");
+                }
+            };
+
+            return link;
+        }
+
+        private void ShowPopup(string title, string description, Control editor, Action? onSave, double width = 460)
         {
             if (_contentArea is null)
                 return;
@@ -321,7 +473,7 @@ namespace SEUtilityTools.Pages
 
             Border card = new()
             {
-                Width = 460,
+                Width = width,
                 Background = new SolidColorBrush(Color.Parse("#161616")),
                 BorderBrush = new SolidColorBrush(Color.Parse("#2e2e2e")),
                 BorderThickness = new Thickness(1),
@@ -368,7 +520,7 @@ namespace SEUtilityTools.Pages
             {
                 Content = new TextBlock
                 {
-                    Text = "Cancel",
+                    Text = onSave is null ? "Close" : "Cancel",
                     Foreground = new SolidColorBrush(Color.Parse("#a0a0a0")),
                     FontSize = 13
                 },
@@ -405,7 +557,9 @@ namespace SEUtilityTools.Pages
             };
 
             btnRow.Children.Add(cancelBtn);
-            btnRow.Children.Add(saveBtn);
+
+            if (onSave is not null)
+                btnRow.Children.Add(saveBtn);
 
             card.Child = new StackPanel
             {
@@ -440,11 +594,15 @@ namespace SEUtilityTools.Pages
 
             closeBtn.Click += (_, _) => Close();
             cancelBtn.Click += (_, _) => Close();
-            saveBtn.Click += (_, _) =>
+
+            if (onSave is not null)
             {
-                onSave();
-                Close();
-            };
+                saveBtn.Click += (_, _) =>
+                {
+                    onSave();
+                    Close();
+                };
+            }
 
             overlay.PointerPressed += (_, e) =>
             {

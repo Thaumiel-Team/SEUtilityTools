@@ -379,7 +379,7 @@ namespace SEUtilityTools.API.NET
                     LogManager.Debug($"Network request '{Name}' was canceled.");
                 }
                 else
-                    LogManager.Error($"Network request '{Name}' timed out.");
+                    LogManager.ErrorNoUpload($"Network request '{Name}' timed out.");
 
                 InvokeHook(OnRequestFailed, result, "failure");
             }
@@ -387,7 +387,7 @@ namespace SEUtilityTools.API.NET
             {
                 stopwatch.Stop();
                 result = NetworkResponse.FromException(ex, stopwatch.Elapsed, canceled: false);
-                LogManager.Error($"Network request '{Name}' failed: {ex.Message}");
+                LogManager.ErrorNoUpload($"Network request '{Name}' failed: {ex.Message}");
                 InvokeHook(OnRequestFailed, result, "failure");
             }
 
@@ -471,7 +471,7 @@ namespace SEUtilityTools.API.NET
             }
             catch (Exception ex)
             {
-                LogManager.Error($"Network request '{Name}' {phase} handler failed: {ex.Message}");
+                LogManager.ErrorNoUpload($"Network request '{Name}' {phase} handler failed: {ex.Message}");
             }
         }
 
@@ -483,7 +483,7 @@ namespace SEUtilityTools.API.NET
             }
             catch (Exception ex)
             {
-                LogManager.Error($"Network request '{Name}' callback failed: {ex.Message}");
+                LogManager.ErrorNoUpload($"Network request '{Name}' callback failed: {ex.Message}");
             }
         }
 
